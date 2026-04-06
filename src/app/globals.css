@@ -1,0 +1,227 @@
+@import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
+
+:root {
+  /* Dopamine palette — warm multi-hue */
+  --coral: #FF8A6B;
+  --coral-end: #FF6B8A;
+  --mint: #6BD4B5;
+  --lavender: #B4A0E5;
+  --peach: #FFB88C;
+  --sky: #7EC8E3;
+  --lemon: #FFD76B;
+
+  /* Surfaces */
+  --background: #FFF8F5;
+  --foreground: #2D2A26;
+  --card-bg: #FFFDFB;
+  --surface: #F5F0ED;
+
+  /* Text */
+  --text-primary: #2D2A26;
+  --text-secondary: #6B6560;
+  --text-muted: #A8A29E;
+  --text-disabled: #D4CFC9;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+* {
+  -webkit-tap-highlight-color: transparent;
+}
+
+html {
+  font-size: 16px;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overscroll-behavior: none;
+}
+
+/* Safe area for bottom nav */
+.h-safe-bottom {
+  height: env(safe-area-inset-bottom, 0px);
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Smooth page transitions */
+.page-enter {
+  opacity: 0;
+  transform: translateY(8px);
+}
+
+.page-enter-active {
+  opacity: 1;
+  transform: translateY(0);
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+/* Fade-up entrance animation */
+@keyframes fade-up {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.animate-fade-up {
+  animation: fade-up 0.3s ease-out both;
+}
+
+/* Staggered children animation */
+.stagger-children > * {
+  animation: fade-up 0.3s ease-out both;
+}
+.stagger-children > *:nth-child(1) { animation-delay: 0ms; }
+.stagger-children > *:nth-child(2) { animation-delay: 60ms; }
+.stagger-children > *:nth-child(3) { animation-delay: 120ms; }
+.stagger-children > *:nth-child(4) { animation-delay: 180ms; }
+.stagger-children > *:nth-child(5) { animation-delay: 240ms; }
+.stagger-children > *:nth-child(6) { animation-delay: 300ms; }
+
+/* Bounce scale for vote feedback */
+@keyframes bounce-in {
+  0% { transform: scale(0.95); }
+  50% { transform: scale(1.05); }
+  100% { transform: scale(1); }
+}
+
+.animate-bounce-in {
+  animation: bounce-in 0.25s ease-out;
+}
+
+/* Shimmer loading — warm tones */
+@keyframes shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+.animate-shimmer {
+  background: linear-gradient(90deg, #F5F0ED 25%, #FFE8DD 50%, #F5F0ED 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.5s ease-in-out infinite;
+}
+
+/* Toast animation */
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes toast-out {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(-8px) scale(0.96); }
+}
+
+.animate-toast-in {
+  animation: toast-in 0.25s ease-out both;
+}
+.animate-toast-out {
+  animation: toast-out 0.2s ease-in both;
+}
+
+/* ============ Dopamine decorations ============ */
+
+/* Page background decorative blurred blobs */
+.bg-decor-page {
+  position: relative;
+}
+.bg-decor-page::before,
+.bg-decor-page::after {
+  content: '';
+  position: fixed;
+  border-radius: 50%;
+  filter: blur(80px);
+  opacity: 0.18;
+  pointer-events: none;
+  z-index: 0;
+}
+.bg-decor-page::before {
+  width: 260px;
+  height: 260px;
+  background: #FF8A6B;
+  top: -60px;
+  right: -60px;
+}
+.bg-decor-page::after {
+  width: 200px;
+  height: 200px;
+  background: #B4A0E5;
+  bottom: 120px;
+  left: -50px;
+}
+
+/* Hero card decorative white circles */
+.hero-decor {
+  position: relative;
+  overflow: hidden;
+}
+.hero-decor::before,
+.hero-decor::after {
+  content: '';
+  position: absolute;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
+  pointer-events: none;
+}
+.hero-decor::before {
+  width: 120px;
+  height: 120px;
+  top: -30px;
+  right: -20px;
+}
+.hero-decor::after {
+  width: 80px;
+  height: 80px;
+  bottom: -20px;
+  left: 20px;
+}
+
+/* Card micro-texture */
+.card-texture {
+  background-image: radial-gradient(circle at 80% 20%, rgba(255,138,107,0.03) 0%, transparent 50%);
+}
+
+/* ============ New animations ============ */
+
+/* Primary button breathing glow */
+@keyframes pulse-glow {
+  0%, 100% { box-shadow: 0 2px 12px rgba(255,138,107,0.25); }
+  50% { box-shadow: 0 4px 20px rgba(255,138,107,0.45); }
+}
+
+.animate-pulse-glow {
+  animation: pulse-glow 2.5s ease-in-out infinite;
+}
+
+/* Icon gentle breathing scale */
+@keyframes breathe {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.06); }
+}
+
+.animate-breathe {
+  animation: breathe 3s ease-in-out infinite;
+}
+
+/* Hero card gradient flow */
+@keyframes gradient-shift {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+.animate-gradient-shift {
+  background-size: 200% 200%;
+  animation: gradient-shift 6s ease infinite;
+}

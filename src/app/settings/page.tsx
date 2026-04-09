@@ -309,6 +309,34 @@ export default function SettingsPage() {
           </Card>
         )}
 
+        {/* Redo Preference Test */}
+        {couple && (
+          <Card onClick={() => router.push('/redo-swipe')}>
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span className="text-lg">🔄</span>
+                <span className="text-sm font-semibold text-[#2D2A26]">重新偏好测评</span>
+              </div>
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="w-4 h-4 text-[#A8A29E]">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
+              </svg>
+            </div>
+          </Card>
+        )}
+
+        {/* Product Feedback */}
+        <Card onClick={() => router.push('/feedback')}>
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <span className="text-lg">💡</span>
+              <span className="text-sm font-semibold text-[#2D2A26]">产品反馈</span>
+            </div>
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="w-4 h-4 text-[#A8A29E]">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
+            </svg>
+          </div>
+        </Card>
+
         {/* Actions */}
         <Card>
           <button

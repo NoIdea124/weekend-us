@@ -42,6 +42,16 @@ export async function GET(request: Request) {
       .filter(r => r.one_liner)
       .map(r => r.one_liner as string);
 
+    // Collect photos from all reviews
+    const allPhotos = reviews
+      .flatMap(r => {
+        if (!r.photos) return [];
+        try {
+          const parsed = typeof r.photos === 'string' ? JSON.parse(r.photos as string) : r.photos;
+          return Array.isArray(parsed) ? parsed : [];
+        } catch { return []; }
+      }) as string[];
+
     return {
       id: wp.id,
       week_label: wp.week_label,
@@ -50,6 +60,7 @@ export async function GET(request: Request) {
       avg_score: avgScore,
       review_count: reviews.length,
       one_liners: oneLiners,
+      photos: allPhotos,
       created_at: wp.created_at,
     };
   });

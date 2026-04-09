@@ -14,6 +14,7 @@ interface HistoryItem {
   avg_score: number | null;
   review_count: number;
   one_liners: string[];
+  photos: string[];
   created_at: string;
 }
 
@@ -119,6 +120,20 @@ export default function HistoryPage() {
                   <p className="text-sm text-[#6B6560] mt-2 leading-relaxed">
                     &ldquo;{item.one_liners[0]}&rdquo;
                   </p>
+                )}
+                {item.photos?.length > 0 && (
+                  <div className="flex gap-1.5 mt-2">
+                    {item.photos.slice(0, 4).map((url, i) => (
+                      <div key={i} className="w-12 h-12 rounded-lg overflow-hidden bg-[#F5F0ED] shrink-0 relative">
+                        <img src={url} alt="" className="w-full h-full object-cover" />
+                        {i === 3 && item.photos.length > 4 && (
+                          <div className="absolute inset-0 bg-black/40 flex items-center justify-center text-white text-xs font-medium">
+                            +{item.photos.length - 4}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
                 )}
                 {item.status === 'locked' && item.review_count === 0 && (
                   <p className="text-xs text-[#FF8A6B] mt-1.5 font-medium">

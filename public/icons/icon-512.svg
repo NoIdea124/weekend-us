@@ -1,4 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="102.4" fill="#f43f5e"/>
-  <text x="50%" y="55%" text-anchor="middle" dominant-baseline="middle" font-family="system-ui" font-size="256" fill="white" font-weight="bold">W</text>
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="512px" height="512px" viewBox="0 0 512 512" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+    <title>icon-512</title>
+    <g id="icon-512" stroke="none" fill="none">
+        <rect id="矩形" fill="#F43F5E" fill-rule="evenodd" x="0" y="0" width="512" height="512" rx="102.400002"></rect>
+        <text id="WEEKEND-US" font-family="TimesNewRomanPS-BoldMT, Times New Roman" font-size="90" font-weight="bold" fill="#FFFFFF">
+            <tspan x="20.7348134" y="256.239678">WEEKEND</tspan>
+            <tspan x="198.251903" y="355.239678">US</tspan>
+        </text>
+    </g>
 </svg>

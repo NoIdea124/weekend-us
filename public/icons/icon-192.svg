@@ -1,4 +1,16 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192">
-  <rect width="192" height="192" rx="38.400000000000006" fill="#f43f5e"/>
-  <text x="50%" y="55%" text-anchor="middle" dominant-baseline="middle" font-family="system-ui" font-size="96" fill="white" font-weight="bold">W</text>
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="192px" height="192px" viewBox="0 0 192 192" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+    <title>icon-192</title>
+    <g id="icon-192" stroke="none" fill="none">
+        <g id="编组" stroke-width="1" fill-rule="evenodd" fill="#F43F5E">
+            <rect id="矩形" x="0" y="0" width="192" height="192" rx="38.4000015"></rect>
+        </g>
+        <g id="周末配置" fill="#FFFFFF" font-family="TimesNewRomanPS-BoldMT, Times New Roman" font-size="38" font-weight="bold" letter-spacing="-2">
+            <text id="WEEKEND-US">
+                <tspan x="3.26025391" y="96">WEEKEND</tspan>
+                <tspan x="187.739746" y="96"></tspan>
+                <tspan x="71.2119141" y="138">US</tspan>
+            </text>
+        </g>
+    </g>
 </svg>

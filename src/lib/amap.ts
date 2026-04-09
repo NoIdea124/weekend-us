@@ -218,21 +218,26 @@ export function matchWeekendWeather(forecast: AmapWeatherDay[]): WeekendWeather 
 // ============ POI Categories for Plan Generation ============
 
 export const POI_CATEGORIES = [
-  { keywords: '餐厅', label: '餐厅' },
-  { keywords: '咖啡厅', label: '咖啡厅' },
-  { keywords: '公园|景点|风景区', label: '户外景点' },
-  { keywords: '博物馆|美术馆|展览馆', label: '文化场馆' },
-  { keywords: '电影院|剧院|演出', label: '演出娱乐' },
-  { keywords: '商场|市集|购物中心', label: '购物' },
-  { keywords: '运动|健身|游泳|球馆', label: '运动' },
-  { keywords: '密室|桌游|游乐|KTV', label: '休闲娱乐' },
+  // 核心体验类
+  { keywords: '展览|艺术展|画展|沉浸式', label: '展览体验' },
+  { keywords: '手作|陶艺|DIY|工坊|工作室', label: '手作工坊' },
+  { keywords: '主题乐园|游乐园|水上乐园|乐园', label: '主题乐园' },
+  { keywords: '密室逃脱|剧本杀|沉浸式剧场', label: '沉浸娱乐' },
+  { keywords: '市集|创意市集|夜市|集市', label: '特色市集' },
+  { keywords: '植物园|花园|花海|农场|采摘', label: '自然体验' },
+  // 经典品类
+  { keywords: '博物馆|美术馆|科技馆|天文馆', label: '文化场馆' },
+  { keywords: '攀岩|射箭|卡丁车|滑雪|溜冰|骑马', label: '特色运动' },
+  // 配角
+  { keywords: '网红餐厅|必吃榜|黑珍珠', label: '热门餐饮' },
+  { keywords: '独立书店|Livehouse|小剧场|演出', label: '文艺演出' },
 ];
 
 export async function searchPOIPool(
   lng: number,
   lat: number,
   radiusKm: number,
-  limitPerCategory: number = 10,
+  limitPerCategory: number = 6,
 ): Promise<Record<string, AmapPOI[]>> {
   const radiusMeters = radiusKm * 1000;
   const results: Record<string, AmapPOI[]> = {};
@@ -251,7 +256,11 @@ export function formatPOIPoolForPrompt(pool: Record<string, AmapPOI[]>): string 
   const sections: string[] = [];
   for (const [label, pois] of Object.entries(pool)) {
     if (pois.length === 0) continue;
-    const items = pois.map(
+    // 优先展示高评分 POI，过滤低质量结果
+    const rated = pois.filter(p => p.rating >= 3.5);
+    const toShow = rated.length >= 3 ? rated : pois;
+    const sorted = [...toShow].sort((a, b) => (b.rating || 0) - (a.rating || 0));
+    const items = sorted.map(
       (p) =>
         `  - ${p.name} | 地址：${p.address} | 坐标：${p.lng},${p.lat} | 距离：${p.distance_km}km | 评分：${p.rating || '暂无'} | 人均：${p.cost ? '¥' + p.cost : '暂无'}`,
     );

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, Suspense } from 'react';
+import { useState, useEffect, useCallback, useRef, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
 import PageHeader from '@/components/ui/PageHeader';
@@ -46,6 +46,9 @@ function ReviewContent() {
   const [revisit, setRevisit] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [photos, setPhotos] = useState<string[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [partnerReview, setPartnerReview] = useState<Record<string, unknown> | null>(null);
 
   const fetchReviews = useCallback(async () => {
@@ -67,6 +70,7 @@ function ReviewContent() {
         setMoments(myReview.best_moments as string[] || []);
         setOneLiner(myReview.one_liner as string || '');
         setRevisit(myReview.revisit_intent as string || '');
+        setPhotos(myReview.photos as string[] || []);
         setSubmitted(true);
       }
       if (otherReview) {
@@ -94,6 +98,7 @@ function ReviewContent() {
           best_moments: moments,
           one_liner: oneLiner || null,
           revisit_intent: revisit || null,
+          photos,
         }),
       });
       if (res.ok) {
@@ -109,6 +114,37 @@ function ReviewContent() {
 
   function toggleMoment(m: string) {
     setMoments(prev => prev.includes(m) ? prev.filter(x => x !== m) : [...prev, m]);
+  }
+
+  async function handlePhotoUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+    setUploading(true);
+    try {
+      for (const file of Array.from(files)) {
+        if (photos.length >= 9) break;
+        const formData = new FormData();
+        formData.append('file', file);
+        const res = await fetch('/api/upload', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}` },
+          body: formData,
+        });
+        const data = await res.json();
+        if (data.success && data.url) {
+          setPhotos(prev => prev.length < 9 ? [...prev, data.url] : prev);
+        }
+      }
+    } catch {
+      // ignore
+    } finally {
+      setUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  }
+
+  function removePhoto(index: number) {
+    setPhotos(prev => prev.filter((_, i) => i !== index));
   }
 
   if (!weeklyPlanId) {
@@ -177,6 +213,50 @@ function ReviewContent() {
               </button>
             ))}
           </div>
+        </Card>
+
+        {/* Photos */}
+        <Card>
+          <h3 className="text-sm font-semibold text-[#2D2A26] mb-3">照片记录</h3>
+          <div className="grid grid-cols-3 gap-2">
+            {photos.map((url, i) => (
+              <div key={i} className="relative aspect-square rounded-xl overflow-hidden bg-[#F5F0ED]">
+                <img src={url} alt="" className="w-full h-full object-cover" />
+                {!submitted && (
+                  <button
+                    onClick={() => removePhoto(i)}
+                    className="absolute top-1 right-1 w-5 h-5 bg-black/50 rounded-full flex items-center justify-center text-white text-xs"
+                  >
+                    x
+                  </button>
+                )}
+              </div>
+            ))}
+            {!submitted && photos.length < 9 && (
+              <button
+                onClick={() => fileInputRef.current?.click()}
+                disabled={uploading}
+                className="aspect-square rounded-xl border-2 border-dashed border-[#EDE8E4] flex flex-col items-center justify-center text-[#A8A29E] active:bg-[#F5F0ED]"
+              >
+                {uploading ? (
+                  <span className="w-5 h-5 border-2 border-[#FFD4C7] border-t-[#FF8A6B] rounded-full animate-spin" />
+                ) : (
+                  <>
+                    <span className="text-xl leading-none">+</span>
+                    <span className="text-[10px] mt-0.5">{photos.length}/9</span>
+                  </>
+                )}
+              </button>
+            )}
+          </div>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            multiple
+            className="hidden"
+            onChange={handlePhotoUpload}
+          />
         </Card>
 
         {/* One-liner */}
@@ -262,6 +342,18 @@ function ReviewContent() {
                 <div>
                   <span className="text-[#6B6560]">TA 说：</span>
                   <span className="text-[#2D2A26]">&ldquo;{String(partnerReview.one_liner)}&rdquo;</span>
+                </div>
+              )}
+              {(partnerReview.photos as string[])?.length > 0 && (
+                <div>
+                  <span className="text-[#6B6560] block mb-1">TA 的照片：</span>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(partnerReview.photos as string[]).map((url, i) => (
+                      <div key={i} className="aspect-square rounded-lg overflow-hidden bg-[#F5F0ED]">
+                        <img src={url} alt="" className="w-full h-full object-cover" />
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>

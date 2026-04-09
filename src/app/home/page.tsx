@@ -62,7 +62,12 @@ export default function HomePage() {
   const [partnerVotedCount, setPartnerVotedCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
-  const [regeneratingPlanId, setRegeneratingPlanId] = useState<string | null>(null);
+  const [regeneratingPlanId, setRegeneratingPlanId] = useState<string | null>(() => {
+    if (typeof window !== 'undefined') {
+      return sessionStorage.getItem('weekend_us_regenerating_plan') || null;
+    }
+    return null;
+  });
   const [userAName, setUserAName] = useState('');
   const [userBName, setUserBName] = useState('');
   const [preferencesComplete, setPreferencesComplete] = useState(true);
@@ -134,6 +139,32 @@ export default function HomePage() {
       // ignore
     }
   }, [token]);
+
+  // Poll while a single plan is regenerating (handles remount after tab switch)
+  useEffect(() => {
+    if (!regeneratingPlanId || !token) return;
+    const interval = setInterval(async () => {
+      try {
+        const res = await fetch('/api/plans/weekly/current', {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const data = await res.json();
+        if (data.plans?.length > 0) {
+          // If the old plan ID is gone, regeneration completed
+          const oldPlanExists = data.plans.some((p: Plan) => p.id === regeneratingPlanId);
+          if (!oldPlanExists) {
+            setPlans(data.plans);
+            setRegeneratingPlanId(null);
+            sessionStorage.removeItem('weekend_us_regenerating_plan');
+            fetchVoteStatus();
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }, 2000);
+    return () => clearInterval(interval);
+  }, [regeneratingPlanId, token, fetchVoteStatus]);
 
   useEffect(() => {
     if (token) {
@@ -217,6 +248,7 @@ export default function HomePage() {
 
   async function handleRegenerate(planId: string) {
     setRegeneratingPlanId(planId);
+    sessionStorage.setItem('weekend_us_regenerating_plan', planId);
     try {
       const res = await fetch('/api/plans/regenerate', {
         method: 'POST',
@@ -227,15 +259,22 @@ export default function HomePage() {
         body: JSON.stringify({ plan_id: planId }),
       });
       const data = await res.json();
-      if (data.success) {
-        // Refresh plans and votes
-        await fetchPlans();
-        await fetchVoteStatus();
+      if (data.success && data.new_plan) {
+        // Only replace the regenerated plan, keep others intact
+        const newPlan = {
+          ...data.new_plan,
+          schedule: typeof data.new_plan.schedule === 'string' ? JSON.parse(data.new_plan.schedule) : data.new_plan.schedule,
+          weather: typeof data.new_plan.weather === 'string' ? JSON.parse(data.new_plan.weather) : data.new_plan.weather,
+        };
+        setPlans(prev => prev.map(p => p.id === planId ? newPlan : p));
+        // Remove only the old plan's vote, keep all other votes
+        setMyVotes(prev => prev.filter(v => v.plan_id !== planId));
       }
     } catch {
       // ignore
     } finally {
       setRegeneratingPlanId(null);
+      sessionStorage.removeItem('weekend_us_regenerating_plan');
     }
   }
 
@@ -409,6 +448,7 @@ export default function HomePage() {
           const cfg = TYPE_CONFIG[plan.type] || TYPE_CONFIG.safe;
           const myVote = getMyVote(plan.id);
           const isWinner = lockedPlanId === plan.id;
+          const isPlanRegenerating = regeneratingPlanId === plan.id;
           const satActivities = plan.schedule?.saturday || [];
           const sunActivities = plan.schedule?.sunday || [];
 
@@ -416,7 +456,7 @@ export default function HomePage() {
             <Card
               key={plan.id}
               className={`relative ${isWinner ? 'ring-2 ring-[#6BD4B5]' : ''}`}
-              onClick={() => router.push(`/plan/${plan.id}`)}
+              onClick={() => !isPlanRegenerating && router.push(`/plan/${plan.id}`)}
             >
               {isWinner && (
                 <div className="absolute -top-2 -right-2 bg-[#6BD4B5] text-white text-xs px-2 py-0.5 rounded-full font-medium">
@@ -430,92 +470,100 @@ export default function HomePage() {
                 <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${cfg.color}`}>
                   {cfg.label}
                 </span>
-                {/* Match scores */}
-                <div className="ml-auto flex gap-1 text-xs text-[#A8A29E]">
-                  {preferencesComplete ? (
-                    <>
-                      <span>{userAName} {plan.match_score_a}%</span>
-                      <span>/</span>
-                      <span>{userBName} {plan.match_score_b}%</span>
-                    </>
-                  ) : (
-                    <span className="text-[#D4CFC9]">待测评</span>
-                  )}
-                </div>
-              </div>
-
-              {/* Title */}
-              <h3 className="text-base font-semibold text-[#2D2A26] mb-1">{plan.title}</h3>
-              <p className="text-sm text-[#6B6560] mb-3">{plan.subtitle}</p>
-
-              {/* Timeline preview */}
-              <div className="space-y-2 mb-3">
-                <div className="flex items-start gap-2">
-                  <span className="text-xs text-[#A8A29E] w-8 pt-0.5 shrink-0">周六</span>
-                  <div className="flex flex-wrap gap-1">
-                    {satActivities.slice(0, 3).map((item, i) => (
-                      <span key={i} className="text-xs bg-[#FFF8F5] px-2 py-0.5 rounded-full text-[#6B6560]">
-                        {item.poi?.name || item.activity}
-                      </span>
-                    ))}
-                    {satActivities.length > 3 && (
-                      <span className="text-xs text-[#A8A29E]">+{satActivities.length - 3}</span>
+                {!isPlanRegenerating && (
+                  <div className="ml-auto flex gap-1 text-xs text-[#A8A29E]">
+                    {preferencesComplete ? (
+                      <>
+                        <span>{userAName} {plan.match_score_a}%</span>
+                        <span>/</span>
+                        <span>{userBName} {plan.match_score_b}%</span>
+                      </>
+                    ) : (
+                      <span className="text-[#D4CFC9]">待测评</span>
                     )}
                   </div>
-                </div>
-                <div className="flex items-start gap-2">
-                  <span className="text-xs text-[#A8A29E] w-8 pt-0.5 shrink-0">周日</span>
-                  <div className="flex flex-wrap gap-1">
-                    {sunActivities.slice(0, 3).map((item, i) => (
-                      <span key={i} className="text-xs bg-[#FFF8F5] px-2 py-0.5 rounded-full text-[#6B6560]">
-                        {item.poi?.name || item.activity}
-                      </span>
-                    ))}
-                    {sunActivities.length > 3 && (
-                      <span className="text-xs text-[#A8A29E]">+{sunActivities.length - 3}</span>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {/* Meta info */}
-              <div className="flex items-center gap-3 text-xs text-[#A8A29E] mb-3">
-                <span>💰 ¥{plan.budget_min}-{plan.budget_max}</span>
-                {plan.weather?.saturday && (
-                  <span>
-                    {plan.weather.saturday.condition === '晴' ? '☀️' : '⛅'} {plan.weather.saturday.temp_high}°
-                  </span>
                 )}
               </div>
 
-              {/* Vote buttons */}
-              <div className="flex gap-2" onClick={(e) => e.stopPropagation()}>
-                {(['love', 'okay', 'pass'] as const).map((v) => {
-                  const label = VOTE_LABELS[v];
-                  const isActive = myVote === v;
-                  const isRegenerating = regeneratingPlanId === plan.id && v === 'pass';
-                  return (
-                    <button
-                      key={v}
-                      onClick={() => handleVote(plan.id, v)}
-                      disabled={regeneratingPlanId !== null}
-                      className={`flex-1 h-10 rounded-lg text-sm font-medium transition-all ${
-                        isRegenerating
-                          ? 'bg-[#D4CFC9] text-white cursor-wait'
-                          : isActive
-                          ? v === 'love'
-                            ? 'bg-[#FF8A6B] text-white'
-                            : v === 'okay'
-                            ? 'bg-[#FFB88C] text-white'
-                            : 'bg-[#A8A29E] text-white'
-                          : 'bg-[#F5F0ED] text-[#6B6560] active:bg-[#EDE8E4]'
-                      } ${regeneratingPlanId !== null ? 'opacity-50' : ''}`}
-                    >
-                      {isRegenerating ? '替换中...' : `${label.emoji} ${label.label}`}
-                    </button>
-                  );
-                })}
-              </div>
+              {isPlanRegenerating ? (
+                /* Regenerating state */
+                <div className="flex flex-col items-center justify-center py-8">
+                  <div className="w-8 h-8 border-3 border-[#FFD4C7] border-t-[#FF8A6B] rounded-full animate-spin mb-3" />
+                  <p className="text-sm font-medium text-[#2D2A26] mb-1">方案替换中</p>
+                  <p className="text-xs text-[#A8A29E]">AI 正在为你重新推荐...</p>
+                </div>
+              ) : (
+                <>
+                  {/* Title */}
+                  <h3 className="text-base font-semibold text-[#2D2A26] mb-1">{plan.title}</h3>
+                  <p className="text-sm text-[#6B6560] mb-3">{plan.subtitle}</p>
+
+                  {/* Timeline preview */}
+                  <div className="space-y-2 mb-3">
+                    <div className="flex items-start gap-2">
+                      <span className="text-xs text-[#A8A29E] w-8 pt-0.5 shrink-0">周六</span>
+                      <div className="flex flex-wrap gap-1">
+                        {satActivities.slice(0, 3).map((item, i) => (
+                          <span key={i} className="text-xs bg-[#FFF8F5] px-2 py-0.5 rounded-full text-[#6B6560]">
+                            {item.poi?.name || item.activity}
+                          </span>
+                        ))}
+                        {satActivities.length > 3 && (
+                          <span className="text-xs text-[#A8A29E]">+{satActivities.length - 3}</span>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex items-start gap-2">
+                      <span className="text-xs text-[#A8A29E] w-8 pt-0.5 shrink-0">周日</span>
+                      <div className="flex flex-wrap gap-1">
+                        {sunActivities.slice(0, 3).map((item, i) => (
+                          <span key={i} className="text-xs bg-[#FFF8F5] px-2 py-0.5 rounded-full text-[#6B6560]">
+                            {item.poi?.name || item.activity}
+                          </span>
+                        ))}
+                        {sunActivities.length > 3 && (
+                          <span className="text-xs text-[#A8A29E]">+{sunActivities.length - 3}</span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Meta info */}
+                  <div className="flex items-center gap-3 text-xs text-[#A8A29E] mb-3">
+                    <span>💰 ¥{plan.budget_min}-{plan.budget_max}</span>
+                    {plan.weather?.saturday && (
+                      <span>
+                        {plan.weather.saturday.condition === '晴' ? '☀️' : '⛅'} {plan.weather.saturday.temp_high}°
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Vote buttons */}
+                  <div className="flex gap-2" onClick={(e) => e.stopPropagation()}>
+                    {(['love', 'okay', 'pass'] as const).map((v) => {
+                      const label = VOTE_LABELS[v];
+                      const isActive = myVote === v;
+                      return (
+                        <button
+                          key={v}
+                          onClick={() => handleVote(plan.id, v)}
+                          className={`flex-1 h-10 rounded-lg text-sm font-medium transition-all ${
+                            isActive
+                            ? v === 'love'
+                              ? 'bg-[#FF8A6B] text-white'
+                              : v === 'okay'
+                              ? 'bg-[#FFB88C] text-white'
+                              : 'bg-[#A8A29E] text-white'
+                            : 'bg-[#F5F0ED] text-[#6B6560] active:bg-[#EDE8E4]'
+                          }`}
+                        >
+                          {`${label.emoji} ${label.label}`}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
             </Card>
           );
         })}

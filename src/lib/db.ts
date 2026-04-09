@@ -33,6 +33,7 @@ function initSchema(db: Database.Database) {
     'ALTER TABLE couples ADD COLUMN latitude REAL',
     'ALTER TABLE couples ADD COLUMN longitude REAL',
     'ALTER TABLE couples ADD COLUMN adcode TEXT',
+    'ALTER TABLE reviews ADD COLUMN photos TEXT',
   ];
   for (const sql of migrations) {
     try { db.exec(sql); } catch { /* column already exists */ }

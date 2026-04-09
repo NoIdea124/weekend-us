@@ -25,7 +25,7 @@ export async function chatCompletion(messages: ChatMessage[]): Promise<string> {
       model: 'deepseek-chat',
       messages,
       temperature: 0.8,
-      max_tokens: 3000,
+      max_tokens: 4000,
     }),
   });
 

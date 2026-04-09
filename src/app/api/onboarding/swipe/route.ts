@@ -49,6 +49,11 @@ export async function POST(request: Request) {
   );
 
   const insertMany = db.transaction(() => {
+    // 清除旧的偏好数据（支持重新测评）
+    db.prepare(
+      'DELETE FROM preference_tags WHERE couple_id = ? AND user_id = ? AND source = ?'
+    ).run(couple.id, userId, 'onboarding');
+
     for (const [tag, totalWeight] of Object.entries(tagWeights)) {
       const avgWeight = Math.min(1.0, totalWeight / tagCounts[tag]);
       insertStmt.run(uuid(), couple.id, userId, tag, Number(avgWeight.toFixed(2)), 'onboarding');

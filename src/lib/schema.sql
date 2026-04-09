@@ -121,6 +121,15 @@ CREATE TABLE IF NOT EXISTS reviews (
     best_moments TEXT,
     one_liner TEXT,
     revisit_intent TEXT,
+    photos TEXT,
+    created_at TEXT DEFAULT (datetime('now'))
+);
+
+-- 产品反馈表
+CREATE TABLE IF NOT EXISTS product_feedback (
+    id TEXT PRIMARY KEY,
+    user_id TEXT REFERENCES users(id),
+    content TEXT NOT NULL,
     created_at TEXT DEFAULT (datetime('now'))
 );
 

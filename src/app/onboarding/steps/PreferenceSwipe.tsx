@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useMemo } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import Button from '@/components/ui/Button';
 
@@ -8,7 +8,8 @@ interface Props {
   onComplete: () => void;
 }
 
-const SWIPE_CARDS = [
+// 完整题库 — 每次随机抽 12 张
+const ALL_SWIPE_CARDS = [
   { id: '1', emoji: '⛺', title: '郊外露营看星星', tags: ['户外', '自然', '冒险'] },
   { id: '2', emoji: '🍳', title: '一起做一顿丰盛早午餐', tags: ['美食', '居家', '烹饪'] },
   { id: '3', emoji: '🎨', title: '陶艺工作室半日体验', tags: ['手作', '文艺', '学习'] },
@@ -24,7 +25,24 @@ const SWIPE_CARDS = [
   { id: '13', emoji: '🍽️', title: '尝试新菜系餐厅', tags: ['美食', '探索', '社交'] },
   { id: '14', emoji: '♨️', title: '温泉度假半日游', tags: ['放松', '自然', '度假'] },
   { id: '15', emoji: '🔐', title: '密室逃脱挑战', tags: ['社交', '冒险', '娱乐'] },
+  { id: '16', emoji: '🎪', title: '看一场沉浸式戏剧', tags: ['文艺', '体验', '社交'] },
+  { id: '17', emoji: '🏹', title: '射箭体验课', tags: ['运动', '冒险', '体验'] },
+  { id: '18', emoji: '🎭', title: '一起去看脱口秀', tags: ['娱乐', '社交', '文艺'] },
+  { id: '19', emoji: '🌻', title: '去花海拍照打卡', tags: ['户外', '浪漫', '拍照'] },
+  { id: '20', emoji: '🏎️', title: '卡丁车竞速', tags: ['运动', '冒险', '刺激'] },
+  { id: '21', emoji: '🧗', title: '室内攀岩挑战', tags: ['运动', '冒险', '体验'] },
+  { id: '22', emoji: '🍶', title: '清酒/红酒品鉴会', tags: ['美食', '社交', '学习'] },
+  { id: '23', emoji: '🎸', title: '去Livehouse听现场', tags: ['文艺', '娱乐', '社交'] },
+  { id: '24', emoji: '🌿', title: '植物园半日游', tags: ['自然', '放松', '拍照'] },
+  { id: '25', emoji: '🧩', title: '剧本杀推理之夜', tags: ['社交', '冒险', '推理'] },
+  { id: '26', emoji: '🎣', title: '周末钓鱼放空', tags: ['户外', '安静', '放松'] },
+  { id: '27', emoji: '🫖', title: '找一家茶室喝茶聊天', tags: ['安静', '放松', '文化'] },
+  { id: '28', emoji: '🎠', title: '去游乐园坐过山车', tags: ['冒险', '刺激', '娱乐'] },
+  { id: '29', emoji: '📷', title: '街头摄影扫街', tags: ['文艺', '探索', '城市'] },
+  { id: '30', emoji: '🧘', title: '双人瑜伽体验课', tags: ['运动', '放松', '浪漫'] },
 ];
+
+const CARD_COUNT = 12;
 
 type SwipeAction = 'like' | 'dislike' | 'superlike' | 'neutral';
 
@@ -36,13 +54,20 @@ interface SwipeResult {
 
 export default function PreferenceSwipe({ onComplete }: Props) {
   const { token } = useAuth();
+
+  // 每次挂载随机抽 12 张卡片
+  const cards = useMemo(() => {
+    const shuffled = [...ALL_SWIPE_CARDS].sort(() => Math.random() - 0.5);
+    return shuffled.slice(0, CARD_COUNT);
+  }, []);
+
   const [currentIndex, setCurrentIndex] = useState(0);
   const [results, setResults] = useState<SwipeResult[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [animDir, setAnimDir] = useState<'left' | 'right' | 'up' | 'down' | null>(null);
 
-  const currentCard = SWIPE_CARDS[currentIndex];
-  const isFinished = currentIndex >= SWIPE_CARDS.length;
+  const currentCard = cards[currentIndex];
+  const isFinished = currentIndex >= cards.length;
 
   const handleSwipe = useCallback((action: SwipeAction) => {
     if (isFinished || animDir) return;
@@ -53,12 +78,12 @@ export default function PreferenceSwipe({ onComplete }: Props) {
     setTimeout(() => {
       setResults((prev) => [
         ...prev,
-        { cardId: SWIPE_CARDS[currentIndex].id, tags: SWIPE_CARDS[currentIndex].tags, action },
+        { cardId: cards[currentIndex].id, tags: cards[currentIndex].tags, action },
       ]);
       setCurrentIndex((prev) => prev + 1);
       setAnimDir(null);
     }, 250);
-  }, [currentIndex, isFinished, animDir]);
+  }, [currentIndex, isFinished, animDir, cards]);
 
   const handleSubmit = async () => {
     setSubmitting(true);
@@ -105,12 +130,12 @@ export default function PreferenceSwipe({ onComplete }: Props) {
       <div className="mb-6">
         <div className="flex justify-between text-xs text-[#A8A29E] mb-1.5">
           <span>偏好卡片</span>
-          <span>{currentIndex + 1} / {SWIPE_CARDS.length}</span>
+          <span>{currentIndex + 1} / {cards.length}</span>
         </div>
         <div className="h-1 bg-[#F5F0ED] rounded-full overflow-hidden">
           <div
             className="h-full bg-gradient-to-r from-[#FF8A6B] to-[#FF6B8A] rounded-full transition-all duration-300"
-            style={{ width: `${((currentIndex + 1) / SWIPE_CARDS.length) * 100}%` }}
+            style={{ width: `${((currentIndex + 1) / cards.length) * 100}%` }}
           />
         </div>
       </div>

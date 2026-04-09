@@ -22,7 +22,6 @@ NODE_ENV=production npx next build
 echo "[2/4] 整理部署文件..."
 rm -rf "$BUILD_DIR"
 mkdir -p "$BUILD_DIR/logs"
-mkdir -p "$BUILD_DIR/data"
 mkdir -p "$BUILD_DIR/public"
 
 # 复制 standalone 产物（server.js + node_modules + .next/server 等）
@@ -44,8 +43,7 @@ cp ecosystem.config.js "$BUILD_DIR/"
 # 复制 env 模板
 cp .env.example "$BUILD_DIR/.env.example"
 
-# 删除本地 SQLite 数据库（不带到服务器）
-rm -f "$BUILD_DIR/data/weekend-us.db"
+# 不打包 data 目录，避免覆盖服务器上已有的数据库
 
 # 删除 macOS 编译的原生模块（服务器上需要重编译）
 find "$BUILD_DIR" -name "*.node" -path "*/better-sqlite3/*" -delete
@@ -85,12 +83,14 @@ if [ ! -f "$NATIVE_MOD" ]; then
 fi
 
 # 同时处理 .next 内部的 better-sqlite3 副本
-NATIVE_MOD2=".next/node_modules/better-sqlite3"
-if [ -d "$NATIVE_MOD2" ] && [ ! -f "$NATIVE_MOD2/build/Release/better_sqlite3.node" ]; then
-  echo "🔧 编译 .next 内 better-sqlite3..."
-  cd "$NATIVE_MOD2"
-  npx --yes node-gyp rebuild 2>&1 | tail -5
-  cd "$APP_DIR"
+NEXT_NATIVE=$(find .next -name "better_sqlite3.node" -type f 2>/dev/null | head -1)
+if [ -z "$NEXT_NATIVE" ]; then
+  # .node 文件不存在，找到目标目录并复制
+  NEXT_BSQ_DIR=$(find .next -path "*/better-sqlite3/build/Release" -type d 2>/dev/null | head -1)
+  if [ -n "$NEXT_BSQ_DIR" ]; then
+    echo "🔧 复制 better-sqlite3.node 到 .next..."
+    cp "$NATIVE_MOD" "$NEXT_BSQ_DIR/"
+  fi
 fi
 
 # 启动 / 重启
@@ -121,9 +121,10 @@ echo "✅ 打包完成: $OUTPUT ($SIZE)"
 echo ""
 echo "=== 部署步骤 ==="
 echo "1. 上传到服务器:  scp $OUTPUT user@server:/opt/"
-echo "2. 登录服务器解压: mkdir -p /opt/weekend-us && cd /opt/weekend-us && tar -xzf /opt/weekend-us-deploy.tar.gz"
-echo "3. 配置环境变量:  cp .env.example .env.production.local && vim .env.production.local"
-echo "4. 启动服务:      bash start.sh  （首次会自动编译原生模块，需要 gcc/make/python3）"
+echo "2. 登录服务器解压（不会覆盖 data/ 和 .env）:"
+echo "   cd /opt/weekend-us && rm -rf .next node_modules server.js && tar -xzf /opt/weekend-us-deploy.tar.gz"
+echo "3. 首次部署配置:  cp .env.example .env.production.local && vim .env.production.local"
+echo "4. 启动服务:      bash start.sh"
 echo ""
 echo "=== 服务器前置要求 ==="
 echo "- Node.js 18+"

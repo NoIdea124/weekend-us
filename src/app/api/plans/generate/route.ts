@@ -112,9 +112,12 @@ export async function POST(request: Request) {
       ? `\n## 本周末天气（真实数据）\n${formatWeatherForPrompt(weatherData)}`
       : '';
 
-    prompt = `你是 Weekend Us 的周末规划AI。请从以下【真实POI数据】中选择合适的地点，为一对情侣生成 3 个差异化的周末方案。
+    prompt = `你是 Weekend Us 的周末规划AI，你的核心理念是：一天不用刻意去很多地方，如果有个地方很有趣，去一个地方也足够了。
 
-## 真实POI数据（来自高德地图，请直接使用这些地点的名称和地址，不要修改或编造）
+## 你的任务
+从以下【真实POI数据】中挑选有趣的目的地，为一对情侣生成 3 个差异化周末方案。
+
+## 真实POI数据（来自高德地图，必须直接使用名称、地址和坐标，不要编造）
 
 ${poiText}
 ${weatherText}
@@ -128,29 +131,61 @@ ${weatherText}
 - 出行半径：${radiusKm}km
 - 是否有车：${hasCar ? '是' : '否'}
 
-## 输出要求
-生成 3 个方案，严格遵循以下差异化策略：
-1. 🛡️ 安全牌（type: "safe"）：基于双方高分偏好的经典组合
-2. 🧭 探索牌（type: "explore"）：偏好匹配但尝试新品类
-3. 🎁 惊喜牌（type: "surprise"）：跨品类推荐或有趣的混搭
+## 三种方案的差异化策略（必须严格区分）
 
-## 关键要求
-- 每个活动的 poi 必须从上面提供的真实POI数据中选择，直接使用提供的 name、address 和坐标
-- distance_km、rating、lng、lat 也直接使用提供的数据，不要修改
-- 你的创造力用在：活动编排、时间安排、标题命名、推荐理由、match_score 计算
-- 每个方案周六和周日各 2-4 个活动
-- 预算在 ¥${budgetMin}-${budgetMax} 范围内${weatherData ? '\n- weather 字段使用提供的真实天气数据' : ''}
-- 每个活动必须包含 transport 字段，描述从上一个地点到当前地点的交通方式${hasCar ? '。该情侣有车，请给出驾车路线建议和停车信息（如"驾车约15分钟，商场地下停车场可停"）' : '。该情侣没有车，请给出公共交通建议（如"地铁2号线到xx站步行5分钟"或"公交xx路到xx站"）'}
+1. 🛡️ 安全牌（type: "safe"）
+   - 选择双方偏好标签中权重最高的品类
+   - 选评分最高、口碑最好的目的地
+   - 节奏舒适，不冒险，像是"我们最喜欢的那种周末"
+
+2. 🧭 探索牌（type: "explore"）
+   - 选择双方偏好中没涉及但可能感兴趣的新品类
+   - 优先选择手作体验、特色展览、主题活动等互动性强的目的地
+   - 有"第一次尝试"的新鲜感
+
+3. 🎁 惊喜牌（type: "surprise"）
+   - 选最意想不到的目的地——小众、新开、当季限定、隐藏玩法
+   - 可以跨品类混搭（比如白天农场采摘 + 晚上Livehouse）
+   - 让人觉得"哇，原来附近还有这种地方"
+
+## 核心规则
+
+### 活动编排
+- 每天 1-3 个活动（如果核心活动够有趣，1个就够！不要为了凑数加无聊活动）
+- 每天必须有且仅有 1 个"核心活动"——这是当天最值得去的目的地
+- 其他活动是可选的"锦上添花"（比如顺路的特色餐厅、附近的咖啡馆）
+- 不要安排"公园散步""商场逛街"这种无目的性的填充活动
+
+### POI 使用
+- 每个活动的 poi 必须从上面的真实POI数据中选择
+- 直接使用提供的 name、address、lng、lat、distance_km、rating，不要修改
+- 优先选择评分高（≥4.0）的目的地
+- 三个方案之间的核心活动不要重复选同一个POI
+
+### 活动描述
+- activity 字段要具体、生动，说清楚"在这里做什么"
+  - 好的例子："在XX陶艺馆体验手工拉坯，两人合作完成一件作品"
+  - 好的例子："逛XX创意市集，淘手工首饰和古着"
+  - 坏的例子："参观商场"、"公园散步"、"咖啡厅休息"
+
+### 餐饮规则
+- 普通吃饭不要作为独立活动安排
+- 仅当餐厅本身是目的地级别（必吃榜、黑珍珠、网红打卡）时才可安排为活动
+- 每个方案的主线是"去哪玩/体验什么"，不是"去哪吃"
+
+### 交通
+- 每个活动必须包含 transport 字段${hasCar ? '。该情侣有车，请给出驾车路线建议和停车信息（如"驾车约15分钟，商场地下停车场可停"）' : '。该情侣没有车，请给出公共交通建议（如"地铁2号线到xx站步行5分钟"或"公交xx路到xx站"）'}
+${weatherData ? '\n### 天气\n- weather 字段使用提供的真实天气数据\n- 如果下雨，优先安排室内活动' : ''}
 
 ## JSON 格式（严格遵循，不要添加 markdown 标记或其他文字）
 [
   {
     "type": "safe",
-    "title": "方案标题（4-6个字）",
-    "subtitle": "副标题（描述关键活动）",
+    "title": "方案标题（4-6个字，突出核心体验）",
+    "subtitle": "一句话描述核心活动的亮点",
     "schedule": {
       "saturday": [
-        { "time": "10:00-12:00", "activity": "具体活动描述", "poi": { "name": "POI名称", "address": "地址", "lng": 120.12, "lat": 30.29, "distance_km": 5, "rating": 4.5 }, "transport": "${hasCar ? '驾车约15分钟，商场B1停车场' : '地铁x号线到xx站，步行5分钟'}", "tags": ["标签1", "标签2"] }
+        { "time": "10:00-12:00", "activity": "具体生动的活动描述", "poi": { "name": "POI名称", "address": "地址", "lng": 120.12, "lat": 30.29, "distance_km": 5, "rating": 4.5 }, "transport": "交通方式描述", "tags": ["标签1", "标签2"] }
       ],
       "sunday": [...]
     },
@@ -162,17 +197,12 @@ ${weatherText}
     },
     "match_score_a": 92,
     "match_score_b": 85,
-    "ai_reasoning": "推荐理由，引用具体偏好数据"
+    "ai_reasoning": "推荐理由：说明为什么这个核心活动适合这对情侣，引用具体偏好标签"
   }
-]
-
-## 约束
-- 所有 POI 必须从提供的数据中选取
-- 活动安排考虑实际时间和交通
-- 三个方案风格明确不同`;
+]`;
   } else {
     // Fallback: no POI data, let DeepSeek generate (original behavior)
-    prompt = `你是 Weekend Us 的周末规划AI，请为一对情侣生成 3 个差异化的周末方案。
+    prompt = `你是 Weekend Us 的周末规划AI，核心理念：一天不用刻意去很多地方，如果有个地方很有趣，去一个地方也足够了。
 
 ## 输入信息
 - 情侣所在城市：${city}
@@ -183,27 +213,28 @@ ${weatherText}
 - 出行半径：${radiusKm}km
 - 是否有车：${hasCar ? '是' : '否'}
 
-## 输出要求
-生成 3 个方案，严格遵循以下差异化策略：
-1. 🛡️ 安全牌（type: "safe"）：基于双方高分活动类型的变体
-2. 🧭 探索牌（type: "explore"）：偏好匹配但从未尝试过的品类
-3. 🎁 惊喜牌（type: "surprise"）：跨品类推荐或当季限定体验
+## 三种方案差异化
+1. 🛡️ 安全牌（type: "safe"）：选双方最喜欢的品类，评分口碑最好的目的地
+2. 🧭 探索牌（type: "explore"）：尝试新品类，手作/展览/主题活动等互动性强的目的地
+3. 🎁 惊喜牌（type: "surprise"）：小众、新开、意想不到的目的地，跨品类混搭
 
-## 关键要求：真实地点
-- POI 必须是${city}真实存在的商户、餐厅、景点或场馆
-- 必须给出具体店名和地址
-- 每个方案周六和周日各 2-4 个活动
-- 每个活动必须包含 transport 字段，描述从上一个地点到当前地点的交通方式${hasCar ? '。该情侣有车，请给出驾车路线建议和停车信息（如"驾车约15分钟，商场地下停车场可停"）' : '。该情侣没有车，请给出公共交通建议（如"地铁2号线到xx站步行5分钟"或"公交xx路到xx站"）'}
+## 核心规则
+- POI 必须是${city}真实存在的商户、景点或场馆，给出具体店名和地址
+- 每天 1-3 个活动，围绕 1 个核心目的地（够有趣就只安排 1 个，不要凑数）
+- activity 描述要具体生动（好："在XX体验手工拉坯" 坏："公园散步"）
+- 不要安排"公园散步""商场逛街""咖啡厅休息"等填充活动
+- 餐饮仅在目的地级别（必吃榜、网红打卡）时才安排
+- 每个活动必须包含 transport 字段${hasCar ? '，有车，给出驾车建议和停车信息' : '，没车，给出公共交通建议'}
 
 ## JSON 格式（严格遵循，不要添加 markdown 标记或其他文字）
 [
   {
     "type": "safe",
     "title": "方案标题（4-6个字）",
-    "subtitle": "副标题",
+    "subtitle": "一句话亮点",
     "schedule": {
       "saturday": [
-        { "time": "10:00-12:00", "activity": "具体活动描述", "poi": { "name": "商户名", "address": "地址", "distance_km": 5, "rating": 4.5 }, "transport": "${hasCar ? '驾车约10分钟，可停路边' : '公交xx路到xx站'}", "tags": ["标签1"] }
+        { "time": "10:00-12:00", "activity": "具体生动的活动描述", "poi": { "name": "真实店名", "address": "地址", "distance_km": 5, "rating": 4.5 }, "transport": "交通描述", "tags": ["标签1"] }
       ],
       "sunday": [...]
     },
@@ -224,8 +255,8 @@ ${weatherText}
   try {
     const response = await chatCompletion([
       { role: 'system', content: hasPOIs
-        ? '你是专业的周末规划AI。你会收到来自高德地图的真实POI数据，请从中选择合适的地点来编排周末方案。请严格按照JSON数组格式输出3个方案，不要添加markdown标记或任何其他文字。'
-        : '你是专业的周末规划AI，熟悉中国各城市的真实商户、餐厅、景点和娱乐场所。请严格按照JSON数组格式输出3个方案，不要添加markdown标记或任何其他文字。'
+        ? '你是专业的周末规划AI。核心理念：每天围绕一个真正有趣的目的地安排，而不是塞满平庸活动。你会收到来自高德地图的真实POI数据，请从中选择最有趣的地点来编排方案。严格按JSON数组格式输出3个方案，不加markdown标记。'
+        : '你是专业的周末规划AI。核心理念：每天围绕一个真正有趣的目的地安排，而不是塞满平庸活动。请推荐真实存在的有趣商户和场所。严格按JSON数组格式输出3个方案，不加markdown标记。'
       },
       { role: 'user', content: prompt },
     ]);
@@ -343,85 +374,73 @@ function getFallbackPlans(
     sunday: { condition: '多云', temp_high: 24, temp_low: 17 },
   };
 
-  // Try to pick real POIs from the pool if available
   const pick = (label: string, idx: number) => {
     const pois = poiPool[label] || [];
     if (pois[idx]) {
       const p = pois[idx];
-      return { name: p.name, address: p.address, distance_km: p.distance_km, rating: p.rating };
+      return { name: p.name, address: p.address, distance_km: p.distance_km, rating: p.rating, lng: p.lng, lat: p.lat };
     }
     return null;
   };
 
-  const dining1 = pick('餐厅', 0);
-  const dining2 = pick('餐厅', 1);
-  const dining3 = pick('餐厅', 2);
-  const cafe1 = pick('咖啡厅', 0);
-  const outdoor1 = pick('户外景点', 0);
-  const outdoor2 = pick('户外景点', 1);
-  const culture1 = pick('文化场馆', 0);
-  const shopping1 = pick('购物', 0);
-  const fun1 = pick('休闲娱乐', 0);
-  const entertainment1 = pick('演出娱乐', 0);
+  const exhibit = pick('展览体验', 0);
+  const craft = pick('手作工坊', 0);
+  const culture = pick('文化场馆', 0);
+  const immersive = pick('沉浸娱乐', 0);
+  const nature = pick('自然体验', 0);
+  const sport = pick('特色运动', 0);
+  const market = pick('特色市集', 0);
+  const dining = pick('热门餐饮', 0);
 
   return [
     {
       type: 'safe',
-      title: '悠闲美食日',
-      subtitle: '公园漫步 + 美食探店 + 咖啡阅读',
+      title: '周末文化日',
+      subtitle: '看一场好展览，享受慢节奏的一天',
       schedule: {
         saturday: [
-          { time: '10:00-12:00', activity: '公园漫步', poi: outdoor1 || { name: `${city}公园`, address: city, distance_km: 5, rating: 4.5 }, tags: ['户外', '放松'] },
-          { time: '12:30-14:00', activity: '美食午餐', poi: dining1 || { name: '推荐餐厅', address: city, distance_km: 3, rating: 4.3 }, tags: ['美食'] },
-          { time: '14:30-17:00', activity: '咖啡厅阅读', poi: cafe1 || { name: '咖啡厅', address: city, distance_km: 2, rating: 4.4 }, tags: ['咖啡', '安静'] },
+          { time: '10:00-12:30', activity: '看展览，沉浸在艺术氛围中', poi: exhibit || culture || { name: `${city}美术馆`, address: city, distance_km: 5, rating: 4.5 }, transport: '出门出发', tags: ['文艺', '体验'] },
         ],
         sunday: [
-          { time: '10:00-12:00', activity: '景点打卡', poi: outdoor2 || { name: `${city}景点`, address: city, distance_km: 6, rating: 4.6 }, tags: ['户外', '拍照'] },
-          { time: '12:30-14:00', activity: '探店午餐', poi: dining2 || { name: '推荐餐厅', address: city, distance_km: 4, rating: 4.4 }, tags: ['美食', '探索'] },
+          { time: '14:00-17:00', activity: '探访自然，散步拍照', poi: nature || { name: `${city}植物园`, address: city, distance_km: 6, rating: 4.4 }, transport: '出门出发', tags: ['自然', '放松'] },
         ],
       },
       budget_min: budgetMin,
       budget_max: budgetMax,
       weather,
-      match_score_a: 88,
+      match_score_a: 85,
       match_score_b: 82,
-      ai_reasoning: '结合双方对美食和户外的偏好，安排了经典的周末组合。',
+      ai_reasoning: '经典文艺周末，节奏舒适不赶场。',
     },
     {
       type: 'explore',
-      title: '文艺探索日',
-      subtitle: '博物馆 + 文创市集 + 手工体验',
+      title: '动手体验日',
+      subtitle: '一起做点什么，带走亲手做的作品',
       schedule: {
         saturday: [
-          { time: '10:00-12:30', activity: '参观展览', poi: culture1 || { name: '博物馆', address: city, distance_km: 5, rating: 4.7 }, tags: ['文化', '学习'] },
-          { time: '13:00-14:00', activity: '创意午餐', poi: dining3 || { name: '特色餐厅', address: city, distance_km: 3, rating: 4.5 }, tags: ['美食'] },
-          { time: '14:30-17:00', activity: '逛文创市集', poi: shopping1 || { name: '购物中心', address: city, distance_km: 4, rating: 4.3 }, tags: ['购物', '文艺'] },
+          { time: '13:00-16:00', activity: '体验手工制作，合作完成一件作品', poi: craft || { name: '手工工坊', address: city, distance_km: 4, rating: 4.6 }, transport: '出门出发', tags: ['手作', '体验'] },
         ],
         sunday: [
-          { time: '10:00-12:00', activity: '周末brunch', poi: cafe1 || { name: '咖啡厅', address: city, distance_km: 2, rating: 4.4 }, tags: ['美食', '放松'] },
-          { time: '14:00-17:00', activity: '公园散步', poi: outdoor1 || { name: '公园', address: city, distance_km: 5, rating: 4.5 }, tags: ['户外'] },
+          { time: '10:00-12:00', activity: '逛周末市集，淘有趣的小物', poi: market || { name: '创意市集', address: city, distance_km: 3, rating: 4.3 }, transport: '出门出发', tags: ['逛街', '文艺'] },
         ],
       },
       budget_min: Math.round(budgetMin * 0.8),
       budget_max: Math.round(budgetMax * 0.9),
       weather,
       match_score_a: 78,
-      match_score_b: 90,
-      ai_reasoning: '探索文艺品类，带来全新体验。',
+      match_score_b: 88,
+      ai_reasoning: '尝试没做过的事情，带来新鲜感。',
     },
     {
       type: 'surprise',
-      title: '惊喜混搭夜',
-      subtitle: '休闲娱乐 + 美食 + 夜间活动',
+      title: '肾上腺素周末',
+      subtitle: '打破日常，来点刺激的',
       schedule: {
         saturday: [
-          { time: '14:00-16:00', activity: '休闲娱乐体验', poi: fun1 || { name: '娱乐场所', address: city, distance_km: 6, rating: 4.6 }, tags: ['娱乐', '社交'] },
-          { time: '17:00-19:00', activity: '晚餐', poi: dining1 || { name: '餐厅', address: city, distance_km: 5, rating: 4.5 }, tags: ['美食'] },
-          { time: '20:00-21:30', activity: '夜间娱乐', poi: entertainment1 || { name: '演出场所', address: city, distance_km: 4, rating: 4.5 }, tags: ['娱乐', '文艺'] },
+          { time: '14:00-17:00', activity: '挑战一项刺激的体验活动', poi: immersive || sport || { name: '密室逃脱', address: city, distance_km: 5, rating: 4.7 }, transport: '出门出发', tags: ['冒险', '刺激'] },
         ],
         sunday: [
-          { time: '10:30-12:00', activity: '慵懒brunch', poi: cafe1 || { name: '咖啡厅', address: city, distance_km: 2, rating: 4.3 }, tags: ['放松', '美食'] },
-          { time: '15:00-17:00', activity: '公园散步', poi: outdoor1 || { name: '公园', address: city, distance_km: 5, rating: 4.6 }, tags: ['户外', '放松'] },
+          { time: '10:30-12:30', activity: '尝试口碑爆棚的特色餐厅', poi: dining || { name: '话题餐厅', address: city, distance_km: 3, rating: 4.5 }, transport: '出门出发', tags: ['美食', '探索'] },
         ],
       },
       budget_min: Math.round(budgetMin * 1.1),
@@ -429,7 +448,7 @@ function getFallbackPlans(
       weather,
       match_score_a: 75,
       match_score_b: 80,
-      ai_reasoning: '跨品类惊喜组合，制造周末新鲜感！',
+      ai_reasoning: '意想不到的组合，制造周末惊喜！',
     },
   ];
 }

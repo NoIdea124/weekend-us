@@ -116,13 +116,13 @@ export async function POST(request: Request) {
       const poiText = formatPOIPoolForPrompt(poiPool);
       const weatherText = weatherData ? `\n## 本周末天气\n${formatWeatherForPrompt(weatherData)}` : '';
 
-      prompt = `你是 Weekend Us 的周末规划AI。请从以下【真实POI数据】中选择合适的地点，重新生成 1 个【${typeDesc}】类型的周末方案，替换掉不满意的旧方案。
+      prompt = `你是 Weekend Us 的周末规划AI，核心理念：每天围绕一个真正有趣的目的地，不凑数。请从以下【真实POI数据】中挑选有趣的地点，重新生成 1 个【${typeDesc}】类型的周末方案。
 
 ## 旧方案（不满意，需替换，请选择不同的地点）
 标题：${oldPlan.title}
 副标题：${oldPlan.subtitle}
 
-## 真实POI数据（来自高德地图，请直接使用名称和地址）
+## 真实POI数据（来自高德地图，直接使用名称和地址）
 
 ${poiText}
 ${weatherText}
@@ -138,16 +138,19 @@ ${weatherText}
 ## 要求
 - 从上面的真实POI中选择地点，直接使用提供的 name、address、lng、lat 坐标
 - 生成与旧方案不同的新方案
-- 每天 2-4 个活动${weatherData ? '\n- weather 使用提供的真实天气数据' : ''}
+- 每天 1-3 个活动，围绕 1 个核心目的地（够有趣就只安排 1 个，不要凑数）${weatherData ? '\n- weather 使用提供的真实天气数据' : ''}
 - 每个活动必须包含 transport 字段${hasCar ? '，该情侣有车，给出驾车建议和停车信息' : '，该情侣没车，给出公共交通建议'}
+- activity 描述要具体生动（好："在XX体验手工拉坯" 坏："公园散步"）
+- 不要安排"公园散步""商场逛街"等填充活动
+- 餐饮仅在目的地级别（必吃榜、网红打卡）时才安排
 - 严格输出 JSON 对象（不是数组），不加 markdown 标记：
 {
   "type": "${planType}",
-  "title": "方案标题（4-6字）",
-  "subtitle": "副标题",
+  "title": "方案标题（4-6字，突出核心体验）",
+  "subtitle": "一句话亮点",
   "schedule": {
     "saturday": [
-      { "time": "10:00-12:00", "activity": "活动描述", "poi": { "name": "POI名称", "address": "地址", "lng": 120.12, "lat": 30.29, "distance_km": 5, "rating": 4.5 }, "transport": "${hasCar ? '驾车约15分钟，B1停车场' : '地铁x号线到xx站'}", "tags": ["标签"] }
+      { "time": "10:00-12:00", "activity": "具体生动的活动描述", "poi": { "name": "POI名称", "address": "地址", "lng": 120.12, "lat": 30.29, "distance_km": 5, "rating": 4.5 }, "transport": "交通描述", "tags": ["标签"] }
     ],
     "sunday": [...]
   },
@@ -159,7 +162,7 @@ ${weatherText}
   "ai_reasoning": "推荐理由"
 }`;
     } else {
-      prompt = `你是 Weekend Us 的周末规划AI。请为一对情侣重新生成 1 个【${typeDesc}】类型的周末方案，替换掉他们不满意的旧方案。
+      prompt = `你是 Weekend Us 的周末规划AI，核心理念：每天围绕一个真正有趣的目的地，不凑数。请为一对情侣重新生成 1 个【${typeDesc}】类型的周末方案。
 
 ## 旧方案（不满意，需替换）
 标题：${oldPlan.title}
@@ -176,16 +179,20 @@ ${weatherText}
 
 ## 要求
 - 生成一个与旧方案不同的新方案
-- POI 必须是${city}真实存在的商户/景点，给出具体店名和地址
+- POI 必须是${city}真实存在的有趣商户/场所，给出具体店名和地址
+- 每天 1-3 个活动，围绕 1 个核心目的地（够有趣就只安排 1 个，不要凑数）
 - 每个活动必须包含 transport 字段${hasCar ? '，该情侣有车，给出驾车建议和停车信息' : '，该情侣没车，给出公共交通建议'}
+- activity 描述要具体生动（好："在XX体验手工拉坯" 坏："公园散步"）
+- 不要安排"公园散步""商场逛街"等填充活动
+- 餐饮仅在目的地级别（必吃榜、网红打卡）时才安排
 - 严格输出 JSON 对象（不是数组），不加 markdown 标记：
 {
   "type": "${planType}",
   "title": "方案标题（4-6字）",
-  "subtitle": "副标题",
+  "subtitle": "一句话亮点",
   "schedule": {
     "saturday": [
-      { "time": "10:00-12:00", "activity": "活动描述", "poi": { "name": "真实店名", "address": "具体地址", "distance_km": 5, "rating": 4.5 }, "transport": "${hasCar ? '驾车约10分钟，可停地下车库' : '公交xx路到xx站'}", "tags": ["标签"] }
+      { "time": "10:00-12:00", "activity": "具体生动的活动描述", "poi": { "name": "真实店名", "address": "具体地址", "distance_km": 5, "rating": 4.5 }, "transport": "交通描述", "tags": ["标签"] }
     ],
     "sunday": [...]
   },
@@ -203,8 +210,8 @@ ${weatherText}
 
     const response = await chatCompletion([
       { role: 'system', content: hasPOIs
-        ? '你是专业的周末规划AI。你会收到来自高德地图的真实POI数据，请从中选择合适的地点来编排方案。输出严格JSON对象，不加markdown标记。'
-        : '你是专业的周末规划AI，熟悉中国各城市的真实商户和景点。输出严格JSON对象，不加markdown标记。'
+        ? '你是专业的周末规划AI。核心理念：每天围绕一个真正有趣的目的地，不塞满平庸活动。从真实POI数据中选择最有趣的地点。输出严格JSON对象，不加markdown标记。'
+        : '你是专业的周末规划AI。核心理念：每天围绕一个真正有趣的目的地，不塞满平庸活动。推荐真实存在的有趣场所。输出严格JSON对象，不加markdown标记。'
       },
       { role: 'user', content: prompt },
     ]);
@@ -220,15 +227,14 @@ ${weatherText}
 
     newPlanData = {
       type: planType,
-      title: planType === 'safe' ? '悠闲周末' : planType === 'explore' ? '新鲜探索' : '周末惊喜',
+      title: planType === 'safe' ? '周末好去处' : planType === 'explore' ? '新鲜体验' : '意外惊喜',
       subtitle: '为你们重新推荐的方案',
       schedule: {
         saturday: [
-          { time: '10:00-12:00', activity: '上午活动', poi: pick('户外景点', 0), tags: ['休闲'] },
-          { time: '14:00-16:00', activity: '下午活动', poi: pick('咖啡厅', 0), tags: ['体验'] },
+          { time: '10:00-13:00', activity: '体验一个有趣的目的地', poi: pick('展览体验', 0) || pick('文化场馆', 0), transport: '出门出发', tags: ['体验'] },
         ],
         sunday: [
-          { time: '10:00-12:00', activity: '周日活动', poi: pick('餐厅', 0), tags: ['放松'] },
+          { time: '14:00-17:00', activity: '探索周边有趣的地方', poi: pick('自然体验', 0) || pick('沉浸娱乐', 0), transport: '出门出发', tags: ['探索'] },
         ],
       },
       budget_min: budgetMin,
@@ -275,16 +281,6 @@ ${weatherText}
     newPlanData.match_score_b,
     newPlanData.ai_reasoning
   );
-
-  // Also clear partner's vote on the OTHER plans for this week
-  const otherPlans = db.prepare(
-    'SELECT id FROM plans WHERE weekly_plan_id = ? AND id != ?'
-  ).all(weeklyPlan.id, newPlanId) as { id: string }[];
-
-  const partnerId = couple.user_a_id === userId ? couple.user_b_id : couple.user_a_id;
-  for (const p of otherPlans) {
-    db.prepare('DELETE FROM votes WHERE plan_id = ? AND user_id = ?').run(p.id, partnerId);
-  }
 
   // Reset weekly plan status if it was in negotiation
   if (weeklyPlan.status === 'negotiation') {

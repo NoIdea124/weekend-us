@@ -9,7 +9,7 @@ export async function POST(request: Request) {
   }
 
   const body = await request.json();
-  const { weekly_plan_id, overall_score, best_moments, one_liner, revisit_intent } = body;
+  const { weekly_plan_id, overall_score, best_moments, one_liner, revisit_intent, photos } = body;
 
   if (!weekly_plan_id || !overall_score) {
     return Response.json({ error: '缺少参数' }, { status: 400 });
@@ -41,15 +41,16 @@ export async function POST(request: Request) {
   ).get(weekly_plan_id, userId) as { id: string } | undefined;
 
   const momentsJson = JSON.stringify(best_moments || []);
+  const photosJson = JSON.stringify(photos || []);
 
   if (existing) {
     db.prepare(
-      'UPDATE reviews SET overall_score = ?, best_moments = ?, one_liner = ?, revisit_intent = ? WHERE id = ?'
-    ).run(overall_score, momentsJson, one_liner || null, revisit_intent || null, existing.id);
+      'UPDATE reviews SET overall_score = ?, best_moments = ?, one_liner = ?, revisit_intent = ?, photos = ? WHERE id = ?'
+    ).run(overall_score, momentsJson, one_liner || null, revisit_intent || null, photosJson, existing.id);
   } else {
     db.prepare(
-      'INSERT INTO reviews (id, weekly_plan_id, user_id, overall_score, best_moments, one_liner, revisit_intent) VALUES (?, ?, ?, ?, ?, ?, ?)'
-    ).run(uuid(), weekly_plan_id, userId, overall_score, momentsJson, one_liner || null, revisit_intent || null);
+      'INSERT INTO reviews (id, weekly_plan_id, user_id, overall_score, best_moments, one_liner, revisit_intent, photos) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+    ).run(uuid(), weekly_plan_id, userId, overall_score, momentsJson, one_liner || null, revisit_intent || null, photosJson);
   }
 
   // Mark weekly plan as completed if both reviewed
@@ -102,6 +103,7 @@ export async function GET(request: Request) {
   const parsed = reviews.map(r => ({
     ...r,
     best_moments: typeof r.best_moments === 'string' ? JSON.parse(r.best_moments as string) : r.best_moments,
+    photos: typeof r.photos === 'string' ? JSON.parse(r.photos as string) : (r.photos || []),
   }));
 
   // Get locked plan info

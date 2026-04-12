@@ -52,6 +52,27 @@ const VOTE_OPTIONS = [
   { key: 'pass', emoji: '👋', label: '换一个', activeClass: 'bg-[#A8A29E] text-white' },
 ];
 
+function parseTimeRange(timeStr: string): { start: number; end: number } | null {
+  const match = timeStr.match(/(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})/);
+  if (!match) return null;
+  return {
+    start: parseInt(match[1]) * 60 + parseInt(match[2]),
+    end: parseInt(match[3]) * 60 + parseInt(match[4]),
+  };
+}
+
+function getCurrentMinutes(): number {
+  const now = new Date();
+  return now.getHours() * 60 + now.getMinutes();
+}
+
+function isWeekend(): { isWeekend: boolean; day: 'saturday' | 'sunday' | null } {
+  const d = new Date().getDay();
+  if (d === 6) return { isWeekend: true, day: 'saturday' };
+  if (d === 0) return { isWeekend: true, day: 'sunday' };
+  return { isWeekend: false, day: null };
+}
+
 export default function PlanDetailPage() {
   const { token, user, couple } = useAuth();
   const params = useParams();
@@ -73,6 +94,14 @@ export default function PlanDetailPage() {
     distance_km?: number;
     rating?: number;
   } | null>(null);
+  const [wishlistNames, setWishlistNames] = useState<Set<string>>(new Set());
+  const [togglingWish, setTogglingWish] = useState<string | null>(null);
+
+  // Live trip mode state
+  const [weeklyPlanStatus, setWeeklyPlanStatus] = useState<string>('');
+  const [lockedPlanId, setLockedPlanId] = useState<string | null>(null);
+  const [currentTime, setCurrentTime] = useState(getCurrentMinutes());
+  const [completedItems, setCompletedItems] = useState<Record<string, boolean>>({});
 
   const fetchPlan = useCallback(async () => {
     try {
@@ -86,6 +115,8 @@ export default function PlanDetailPage() {
         setUserBName(data.user_b?.nickname || 'B');
         setVotes(data.votes || []);
         if (data.preferences_complete !== undefined) setPreferencesComplete(data.preferences_complete);
+        if (data.weekly_plan_status) setWeeklyPlanStatus(data.weekly_plan_status);
+        if (data.locked_plan_id) setLockedPlanId(data.locked_plan_id);
       }
     } catch {
       // ignore
@@ -97,6 +128,94 @@ export default function PlanDetailPage() {
   useEffect(() => {
     if (token && planId) fetchPlan();
   }, [token, planId, fetchPlan]);
+
+  // Fetch wishlist to know which POIs are already saved
+  useEffect(() => {
+    if (!token) return;
+    fetch('/api/wishlist', { headers: { Authorization: `Bearer ${token}` } })
+      .then(r => r.json())
+      .then(data => {
+        const names = new Set<string>((data.items || []).map((i: { poi_name: string }) => i.poi_name));
+        setWishlistNames(names);
+      })
+      .catch(() => {});
+  }, [token]);
+
+  // Load completed items from localStorage
+  useEffect(() => {
+    if (!planId) return;
+    const weekend = isWeekend();
+    if (!weekend.day) return;
+    const key = `live_trip_${planId}_${weekend.day}`;
+    try {
+      const saved = localStorage.getItem(key);
+      if (saved) setCompletedItems(JSON.parse(saved));
+    } catch { /* ignore */ }
+  }, [planId]);
+
+  // Auto-refresh current time every 60s for live mode
+  const isLive = weeklyPlanStatus === 'locked' && lockedPlanId === planId && isWeekend().isWeekend;
+
+  useEffect(() => {
+    if (!isLive) return;
+    const timer = setInterval(() => setCurrentTime(getCurrentMinutes()), 60000);
+    return () => clearInterval(timer);
+  }, [isLive]);
+
+  function toggleComplete(dayKey: string, index: number) {
+    const itemKey = `${dayKey}_${index}`;
+    setCompletedItems(prev => {
+      const next = { ...prev, [itemKey]: !prev[itemKey] };
+      // Save to localStorage
+      try {
+        const weekend = isWeekend();
+        if (weekend.day) {
+          localStorage.setItem(`live_trip_${planId}_${weekend.day}`, JSON.stringify(next));
+        }
+      } catch { /* ignore */ }
+      return next;
+    });
+  }
+
+  async function toggleWishlist(poi: ScheduleItem['poi']) {
+    if (!poi || togglingWish) return;
+    setTogglingWish(poi.name);
+    try {
+      if (wishlistNames.has(poi.name)) {
+        const res = await fetch('/api/wishlist', { headers: { Authorization: `Bearer ${token}` } });
+        const data = await res.json();
+        const item = (data.items || []).find((i: { poi_name: string }) => i.poi_name === poi.name);
+        if (item) {
+          await fetch('/api/wishlist', {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: item.id }),
+          });
+          setWishlistNames(prev => { const next = new Set(prev); next.delete(poi.name); return next; });
+        }
+      } else {
+        const res = await fetch('/api/wishlist', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            poi_name: poi.name,
+            poi_address: poi.address || null,
+            poi_lng: poi.lng || null,
+            poi_lat: poi.lat || null,
+            poi_rating: poi.rating || null,
+          }),
+        });
+        const data = await res.json();
+        if (data.success) {
+          setWishlistNames(prev => new Set(prev).add(poi.name));
+        }
+      }
+    } catch {
+      // ignore
+    } finally {
+      setTogglingWish(null);
+    }
+  }
 
   async function handleVote(vote: string) {
     if (vote === 'pass') {
@@ -133,7 +252,6 @@ export default function PlanDetailPage() {
       });
       const data = await res.json();
       if (data.success && data.new_plan) {
-        // Navigate to the new plan
         router.replace(`/plan/${data.new_plan.id}`);
       }
     } catch {
@@ -145,11 +263,9 @@ export default function PlanDetailPage() {
 
   const myVote = votes.find(v => v.user_id === user?.id)?.vote || null;
 
-  // Derive city from couple address or user city for better geocoding
   const coupleCity = useMemo(() => {
     const addr = (couple as unknown as Record<string, unknown>)?.address as string;
     if (addr) {
-      // Extract city name from address like "杭州市xxx" or "杭州xxx"
       const match = addr.match(/^(.{2,4}[市省区])/);
       return match ? match[1] : addr.slice(0, 4);
     }
@@ -179,12 +295,39 @@ export default function PlanDetailPage() {
   }
 
   const cfg = TYPE_CONFIG[plan.type] || TYPE_CONFIG.safe;
+  const weekend = isWeekend();
+  const todayKey = weekend.day;
+  const todayItems = todayKey ? (plan.schedule?.[todayKey] || []) : [];
+  const todayCompleted = todayKey ? todayItems.filter((_, i) => completedItems[`${todayKey}_${i}`]).length : 0;
 
   return (
     <div className="min-h-screen bg-[#FFFDFB] pb-24">
-      <PageHeader title="方案详情" showBack />
+      <PageHeader title={isLive ? '实时行程' : '方案详情'} showBack />
 
       <div className="px-4 py-4 animate-fade-up">
+        {/* Live mode progress bar */}
+        {isLive && todayKey && todayItems.length > 0 && (
+          <div className="mb-5 bg-gradient-to-r from-[#FFF0EB] to-[#FFE8DE] rounded-2xl p-4">
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-sm font-semibold text-[#2D2A26]">
+                {todayKey === 'saturday' ? '周六' : '周日'}行程进度
+              </span>
+              <span className="text-sm font-bold text-[#FF8A6B]">{todayCompleted}/{todayItems.length}</span>
+            </div>
+            <div className="h-2 bg-[#FFD4C7] rounded-full overflow-hidden">
+              <div
+                className="h-full bg-[#FF8A6B] rounded-full transition-all duration-500"
+                style={{ width: `${todayItems.length > 0 ? (todayCompleted / todayItems.length) * 100 : 0}%` }}
+              />
+            </div>
+            {todayCompleted === todayItems.length && todayItems.length > 0 && (
+              <p className="text-xs text-[#FF8A6B] mt-2 text-center font-medium">
+                今日行程全部完成！享受美好的周末吧 ~
+              </p>
+            )}
+          </div>
+        )}
+
         {/* Header */}
         <div className="mb-5">
           <div className="flex items-center gap-2 mb-2">
@@ -192,6 +335,11 @@ export default function PlanDetailPage() {
             <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${cfg.color}`}>
               {cfg.label}
             </span>
+            {isLive && (
+              <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-[#FF8A6B] text-white animate-pulse">
+                进行中
+              </span>
+            )}
           </div>
           <h2 className="text-xl font-bold text-[#2D2A26] mb-1">{plan.title}</h2>
           <p className="text-sm text-[#6B6560]">{plan.subtitle}</p>
@@ -267,22 +415,62 @@ export default function PlanDetailPage() {
         </div>
 
         {/* Saturday Timeline */}
-        <TimelineSection
-          label="周六"
-          emoji="📅"
-          items={plan.schedule?.saturday || []}
-          onPoiClick={setMapPoi}
-          hasCar={couple?.has_car}
-        />
+        {isLive && todayKey === 'saturday' ? (
+          <LiveTimelineSection
+            label="周六"
+            emoji="📅"
+            dayKey="saturday"
+            items={plan.schedule?.saturday || []}
+            currentTime={currentTime}
+            completedItems={completedItems}
+            onToggleComplete={(i) => toggleComplete('saturday', i)}
+            onPoiClick={setMapPoi}
+            hasCar={couple?.has_car}
+            wishlistNames={wishlistNames}
+            onToggleWishlist={toggleWishlist}
+            togglingWish={togglingWish}
+          />
+        ) : (
+          <TimelineSection
+            label="周六"
+            emoji="📅"
+            items={plan.schedule?.saturday || []}
+            onPoiClick={setMapPoi}
+            hasCar={couple?.has_car}
+            wishlistNames={wishlistNames}
+            onToggleWishlist={toggleWishlist}
+            togglingWish={togglingWish}
+          />
+        )}
 
         {/* Sunday Timeline */}
-        <TimelineSection
-          label="周日"
-          emoji="🌤"
-          items={plan.schedule?.sunday || []}
-          onPoiClick={setMapPoi}
-          hasCar={couple?.has_car}
-        />
+        {isLive && todayKey === 'sunday' ? (
+          <LiveTimelineSection
+            label="周日"
+            emoji="🌤"
+            dayKey="sunday"
+            items={plan.schedule?.sunday || []}
+            currentTime={currentTime}
+            completedItems={completedItems}
+            onToggleComplete={(i) => toggleComplete('sunday', i)}
+            onPoiClick={setMapPoi}
+            hasCar={couple?.has_car}
+            wishlistNames={wishlistNames}
+            onToggleWishlist={toggleWishlist}
+            togglingWish={togglingWish}
+          />
+        ) : (
+          <TimelineSection
+            label="周日"
+            emoji="🌤"
+            items={plan.schedule?.sunday || []}
+            onPoiClick={setMapPoi}
+            hasCar={couple?.has_car}
+            wishlistNames={wishlistNames}
+            onToggleWishlist={toggleWishlist}
+            togglingWish={togglingWish}
+          />
+        )}
 
         {/* Vote status */}
         {votes.length > 0 && (
@@ -304,29 +492,31 @@ export default function PlanDetailPage() {
         )}
       </div>
 
-      {/* Fixed bottom vote bar */}
-      <div className="fixed bottom-0 left-0 right-0 bg-[#FFFDFB] border-t border-[rgba(255,138,107,0.06)] px-4 py-3 pb-safe max-w-[430px] mx-auto">
-        <div className="flex gap-2">
-          {VOTE_OPTIONS.map((opt) => {
-            const isActive = myVote === opt.key;
-            const isRegenerating = regenerating && opt.key === 'pass';
-            return (
-              <button
-                key={opt.key}
-                onClick={() => handleVote(opt.key)}
-                disabled={regenerating}
-                className={`flex-1 h-11 rounded-xl text-sm font-medium transition-colors ${
-                  isRegenerating
-                    ? 'bg-[#D4CFC9] text-white cursor-wait'
-                    : isActive ? opt.activeClass : 'bg-[#F5F0ED] text-[#6B6560] active:bg-[#EDE8E4]'
-                } ${regenerating ? 'opacity-50' : ''}`}
-              >
-                {isRegenerating ? '替换中...' : `${opt.emoji} ${opt.label}`}
-              </button>
-            );
-          })}
+      {/* Fixed bottom vote bar — hide in live mode */}
+      {!isLive && (
+        <div className="fixed bottom-0 left-0 right-0 bg-[#FFFDFB] border-t border-[rgba(255,138,107,0.06)] px-4 py-3 pb-safe max-w-[430px] mx-auto">
+          <div className="flex gap-2">
+            {VOTE_OPTIONS.map((opt) => {
+              const isActive = myVote === opt.key;
+              const isRegenerating = regenerating && opt.key === 'pass';
+              return (
+                <button
+                  key={opt.key}
+                  onClick={() => handleVote(opt.key)}
+                  disabled={regenerating}
+                  className={`flex-1 h-11 rounded-xl text-sm font-medium transition-colors ${
+                    isRegenerating
+                      ? 'bg-[#D4CFC9] text-white cursor-wait'
+                      : isActive ? opt.activeClass : 'bg-[#F5F0ED] text-[#6B6560] active:bg-[#EDE8E4]'
+                  } ${regenerating ? 'opacity-50' : ''}`}
+                >
+                  {isRegenerating ? '替换中...' : `${opt.emoji} ${opt.label}`}
+                </button>
+              );
+            })}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Map Modal */}
       {mapPoi && (
@@ -345,12 +535,178 @@ export default function PlanDetailPage() {
   );
 }
 
-function TimelineSection({ label, emoji, items, onPoiClick, hasCar }: {
+// ============ Live Timeline Section ============
+
+function LiveTimelineSection({ label, emoji, dayKey, items, currentTime, completedItems, onToggleComplete, onPoiClick, hasCar, wishlistNames, onToggleWishlist, togglingWish }: {
+  label: string;
+  emoji: string;
+  dayKey: string;
+  items: ScheduleItem[];
+  currentTime: number;
+  completedItems: Record<string, boolean>;
+  onToggleComplete: (index: number) => void;
+  onPoiClick: (poi: { name: string; address?: string; lng?: number; lat?: number; distance_km?: number; rating?: number }) => void;
+  hasCar?: boolean;
+  wishlistNames: Set<string>;
+  onToggleWishlist: (poi: ScheduleItem['poi']) => void;
+  togglingWish: string | null;
+}) {
+  if (items.length === 0) return null;
+
+  return (
+    <div className="mb-4">
+      <div className="flex items-center gap-2 mb-3">
+        <span className="text-base">{emoji}</span>
+        <span className="text-sm font-semibold text-[#2D2A26]">{label}</span>
+        <span className="text-xs text-[#FF8A6B] font-medium">(实时模式)</span>
+      </div>
+      <div className="space-y-3 ml-1">
+        {items.map((item, i) => {
+          const itemKey = `${dayKey}_${i}`;
+          const isDone = completedItems[itemKey] || false;
+          const timeRange = parseTimeRange(item.time);
+          const isCurrent = !isDone && timeRange && currentTime >= timeRange.start && currentTime <= timeRange.end;
+          const isPast = !isDone && timeRange && currentTime > timeRange.end;
+
+          // Determine status
+          let status: 'done' | 'current' | 'upcoming' = 'upcoming';
+          if (isDone) status = 'done';
+          else if (isCurrent) status = 'current';
+          else if (isPast) status = 'current'; // Past but not done — highlight as actionable
+
+          return (
+            <div key={i} className={`flex gap-3 transition-opacity ${status === 'done' ? 'opacity-60' : ''}`}>
+              {/* Timeline dot + line */}
+              <div className="flex flex-col items-center">
+                <div className={`w-3 h-3 rounded-full mt-1.5 shrink-0 transition-colors ${
+                  status === 'done' ? 'bg-green-400' :
+                  status === 'current' ? 'bg-[#FF8A6B] ring-4 ring-[#FFE8DE]' :
+                  'bg-[#D4CFC9]'
+                }`} />
+                {i < items.length - 1 && (
+                  <div className={`w-px flex-1 mt-1 ${status === 'done' ? 'bg-green-300' : 'bg-[#FFD4C7]'}`} />
+                )}
+              </div>
+
+              {/* Activity card */}
+              <div className={`flex-1 rounded-xl p-3 mb-1 transition-colors ${
+                status === 'current' ? 'bg-[#FFF0EB] border-l-4 border-[#FF8A6B]' :
+                status === 'done' ? 'bg-[#F0FAF0]' :
+                'bg-[#F5F0ED]'
+              }`}>
+                {item.transport && (
+                  <div className="flex items-center gap-1.5 mb-2 -mt-0.5">
+                    <span className="text-xs">{hasCar ? '🚗' : '🚇'}</span>
+                    <span className="text-xs text-[#A8A29E]">{item.transport}</span>
+                  </div>
+                )}
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-xs text-[#A8A29E]">{item.time}</span>
+                  {status === 'current' && (
+                    <span className="text-[10px] font-medium text-[#FF8A6B] bg-[#FFE8DE] px-1.5 py-0.5 rounded-full">
+                      当前
+                    </span>
+                  )}
+                  {status === 'done' && (
+                    <span className="text-[10px] font-medium text-green-600 bg-green-100 px-1.5 py-0.5 rounded-full">
+                      已完成
+                    </span>
+                  )}
+                </div>
+                <p className={`text-sm font-medium mb-1 ${status === 'done' ? 'text-[#A8A29E] line-through' : 'text-[#2D2A26]'}`}>
+                  {item.activity}
+                </p>
+
+                {/* POI info */}
+                {item.poi && (
+                  <div className="flex items-start gap-1">
+                    <button
+                      className="flex-1 text-left text-xs text-[#A8A29E] mb-1 space-y-0.5 rounded-lg -mx-1 px-1 py-1 active:bg-[#EDE8E4] transition-colors"
+                      onClick={() => onPoiClick({
+                        name: item.poi!.name,
+                        address: item.poi!.address,
+                        lng: item.poi!.lng,
+                        lat: item.poi!.lat,
+                        distance_km: item.poi!.distance_km,
+                        rating: item.poi!.rating,
+                      })}
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="text-[#FF8A6B] font-medium">📍 {item.poi.name}</span>
+                        <span>{item.poi.distance_km}km</span>
+                        {item.poi.rating > 0 && <span>⭐ {item.poi.rating}</span>}
+                      </div>
+                      {item.poi.address && (
+                        <div className="text-[#D4CFC9] pl-5">{item.poi.address}</div>
+                      )}
+                    </button>
+                    <button
+                      onClick={(e) => { e.stopPropagation(); onToggleWishlist(item.poi); }}
+                      disabled={togglingWish === item.poi.name}
+                      className="shrink-0 mt-1 p-1 active:scale-125 transition-transform"
+                    >
+                      <span className={`text-base ${togglingWish === item.poi.name ? 'opacity-50' : ''}`}>
+                        {wishlistNames.has(item.poi.name) ? '❤️' : '🤍'}
+                      </span>
+                    </button>
+                  </div>
+                )}
+
+                {/* Action buttons for live mode */}
+                <div className="flex items-center gap-2 mt-2">
+                  {/* Navigation button */}
+                  {item.poi?.lng && item.poi?.lat && status !== 'done' && (
+                    <a
+                      href={`https://uri.amap.com/navigation?to=${item.poi.lng},${item.poi.lat},${encodeURIComponent(item.poi.name)}&mode=${hasCar ? 'car' : 'bus'}&coordinate=gaode`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center gap-1 text-xs font-medium text-white bg-[#4A90D9] px-3 py-1.5 rounded-lg active:opacity-80"
+                    >
+                      🧭 导航
+                    </a>
+                  )}
+                  {/* Complete / undo button */}
+                  <button
+                    onClick={() => onToggleComplete(i)}
+                    className={`flex items-center gap-1 text-xs font-medium px-3 py-1.5 rounded-lg active:opacity-80 ${
+                      isDone
+                        ? 'text-[#A8A29E] bg-[#F5F0ED]'
+                        : 'text-white bg-green-500'
+                    }`}
+                  >
+                    {isDone ? '↩ 撤销' : '✓ 完成'}
+                  </button>
+                </div>
+
+                {item.tags && item.tags.length > 0 && (
+                  <div className="flex flex-wrap gap-1 mt-2">
+                    {item.tags.map((tag) => (
+                      <span key={tag} className="text-xs bg-[#FFFDFB] px-1.5 py-0.5 rounded text-[#A8A29E]">
+                        #{tag}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+// ============ Normal Timeline Section ============
+
+function TimelineSection({ label, emoji, items, onPoiClick, hasCar, wishlistNames, onToggleWishlist, togglingWish }: {
   label: string;
   emoji: string;
   items: ScheduleItem[];
   onPoiClick: (poi: { name: string; address?: string; lng?: number; lat?: number; distance_km?: number; rating?: number }) => void;
   hasCar?: boolean;
+  wishlistNames: Set<string>;
+  onToggleWishlist: (poi: ScheduleItem['poi']) => void;
+  togglingWish: string | null;
 }) {
   if (items.length === 0) return null;
 
@@ -371,7 +727,6 @@ function TimelineSection({ label, emoji, items, onPoiClick, hasCar }: {
 
             {/* Activity card */}
             <div className="flex-1 bg-[#F5F0ED] rounded-xl p-3 mb-1">
-              {/* Transport info — shown between activities */}
               {item.transport && (
                 <div className="flex items-center gap-1.5 mb-2 -mt-0.5">
                   <span className="text-xs">{hasCar ? '🚗' : '🚇'}</span>
@@ -383,26 +738,37 @@ function TimelineSection({ label, emoji, items, onPoiClick, hasCar }: {
               </div>
               <p className="text-sm font-medium text-[#2D2A26] mb-1">{item.activity}</p>
               {item.poi && (
-                <button
-                  className="w-full text-left text-xs text-[#A8A29E] mb-1 space-y-0.5 rounded-lg -mx-1 px-1 py-1 active:bg-[#EDE8E4] transition-colors"
-                  onClick={() => onPoiClick({
-                    name: item.poi!.name,
-                    address: item.poi!.address,
-                    lng: item.poi!.lng,
-                    lat: item.poi!.lat,
-                    distance_km: item.poi!.distance_km,
-                    rating: item.poi!.rating,
-                  })}
-                >
-                  <div className="flex items-center gap-2">
-                    <span className="text-[#FF8A6B] font-medium">📍 {item.poi.name}</span>
-                    <span>{item.poi.distance_km}km</span>
-                    {item.poi.rating > 0 && <span>⭐ {item.poi.rating}</span>}
-                  </div>
-                  {item.poi.address && (
-                    <div className="text-[#D4CFC9] pl-5">{item.poi.address}</div>
-                  )}
-                </button>
+                <div className="flex items-start gap-1">
+                  <button
+                    className="flex-1 text-left text-xs text-[#A8A29E] mb-1 space-y-0.5 rounded-lg -mx-1 px-1 py-1 active:bg-[#EDE8E4] transition-colors"
+                    onClick={() => onPoiClick({
+                      name: item.poi!.name,
+                      address: item.poi!.address,
+                      lng: item.poi!.lng,
+                      lat: item.poi!.lat,
+                      distance_km: item.poi!.distance_km,
+                      rating: item.poi!.rating,
+                    })}
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className="text-[#FF8A6B] font-medium">📍 {item.poi.name}</span>
+                      <span>{item.poi.distance_km}km</span>
+                      {item.poi.rating > 0 && <span>⭐ {item.poi.rating}</span>}
+                    </div>
+                    {item.poi.address && (
+                      <div className="text-[#D4CFC9] pl-5">{item.poi.address}</div>
+                    )}
+                  </button>
+                  <button
+                    onClick={(e) => { e.stopPropagation(); onToggleWishlist(item.poi); }}
+                    disabled={togglingWish === item.poi.name}
+                    className="shrink-0 mt-1 p-1 active:scale-125 transition-transform"
+                  >
+                    <span className={`text-base ${togglingWish === item.poi.name ? 'opacity-50' : ''}`}>
+                      {wishlistNames.has(item.poi.name) ? '❤️' : '🤍'}
+                    </span>
+                  </button>
+                </div>
               )}
               {item.tags && item.tags.length > 0 && (
                 <div className="flex flex-wrap gap-1 mt-1">

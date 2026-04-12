@@ -233,6 +233,93 @@ export const POI_CATEGORIES = [
   { keywords: '独立书店|Livehouse|小剧场|演出', label: '文艺演出' },
 ];
 
+// ============ Seasonal / Holiday Context ============
+
+export interface SeasonalContext {
+  season: string;
+  extraCategories: { keywords: string; label: string }[];
+  promptHint: string;
+}
+
+export function getSeasonalContext(): SeasonalContext {
+  const now = new Date();
+  const month = now.getMonth() + 1;
+  const day = now.getDate();
+
+  let season: string;
+  let extraCategories: { keywords: string; label: string }[];
+
+  if (month >= 3 && month <= 5) {
+    season = '春季';
+    extraCategories = [
+      { keywords: '赏花|樱花|桃花|花海|花展', label: '春季赏花' },
+      { keywords: '踏青|郊游|徒步|骑行|露营', label: '春季踏青' },
+    ];
+  } else if (month >= 6 && month <= 8) {
+    season = '夏季';
+    extraCategories = [
+      { keywords: '水上乐园|游泳|漂流|水上', label: '夏季玩水' },
+      { keywords: '夜市|美食街|大排档|烧烤', label: '夏夜美食' },
+    ];
+  } else if (month >= 9 && month <= 11) {
+    season = '秋季';
+    extraCategories = [
+      { keywords: '赏秋|红叶|银杏|秋景', label: '秋季赏景' },
+      { keywords: '温泉|泡汤|养生', label: '秋冬温泉' },
+    ];
+  } else {
+    season = '冬季';
+    extraCategories = [
+      { keywords: '滑雪|滑冰|冰雪|雪场', label: '冬季冰雪' },
+      { keywords: '温泉|泡汤|养生|汤泉', label: '冬季温泉' },
+    ];
+  }
+
+  // 检测2周内的节日
+  const holidays: string[] = [];
+  const check = (m: number, d: number, name: string) => {
+    const h = new Date(now.getFullYear(), m - 1, d);
+    const diff = (h.getTime() - now.getTime()) / 86400000;
+    if (diff >= -1 && diff <= 14) holidays.push(name);
+  };
+
+  check(1, 1, '元旦');
+  check(2, 14, '情人节');
+  check(5, 1, '劳动节');
+  check(5, 20, '520');
+  check(10, 1, '国庆节');
+  check(12, 24, '平安夜');
+  check(12, 25, '圣诞节');
+  // 2026 农历近似
+  if (now.getFullYear() === 2026) {
+    check(2, 17, '春节');
+    check(4, 5, '清明节');
+    check(5, 31, '端午节');
+    check(8, 28, '七夕');
+    check(10, 4, '中秋节');
+  }
+
+  // 节日追加类别
+  if (holidays.some(h => h.includes('情人') || h.includes('七夕') || h === '520')) {
+    extraCategories.push({ keywords: '约会|浪漫|情侣|烛光晚餐', label: '浪漫约会' });
+  }
+  if (holidays.some(h => h.includes('圣诞') || h.includes('平安夜'))) {
+    extraCategories.push({ keywords: '圣诞|圣诞集市|灯光秀', label: '圣诞活动' });
+  }
+
+  let promptHint = `当前季节：${season}。`;
+  if (holidays.length > 0) {
+    promptHint += `即将到来的节日：${holidays.join('、')}。请考虑安排应景的节日/当季特色活动。`;
+  } else {
+    promptHint += `推荐安排当季特色活动。`;
+  }
+
+  // suppress unused warning
+  void day;
+
+  return { season, extraCategories, promptHint };
+}
+
 export async function searchPOIPool(
   lng: number,
   lat: number,
@@ -242,8 +329,11 @@ export async function searchPOIPool(
   const radiusMeters = radiusKm * 1000;
   const results: Record<string, AmapPOI[]> = {};
 
+  const seasonal = getSeasonalContext();
+  const allCategories = [...POI_CATEGORIES, ...seasonal.extraCategories];
+
   await Promise.all(
-    POI_CATEGORIES.map(async (cat) => {
+    allCategories.map(async (cat) => {
       const pois = await searchPOINearby(lng, lat, cat.keywords, radiusMeters, limitPerCategory);
       results[cat.label] = pois;
     }),

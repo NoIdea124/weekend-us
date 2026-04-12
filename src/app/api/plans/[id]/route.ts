@@ -58,5 +58,8 @@ export async function GET(
     user_b: { id: couple.user_b_id, nickname: userB.nickname },
     preferences_complete: preferencesComplete,
     votes,
+    weekly_plan_status: weeklyPlan.status,
+    locked_plan_id: weeklyPlan.locked_plan_id || null,
+    week_label: weeklyPlan.week_label,
   });
 }

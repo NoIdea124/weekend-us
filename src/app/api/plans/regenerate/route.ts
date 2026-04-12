@@ -10,8 +10,35 @@ import {
   matchWeekendWeather,
   type AmapPOI,
   type WeekendWeather,
+  getSeasonalContext,
 } from '@/lib/amap';
 import { v4 as uuid } from 'uuid';
+import type Database from 'better-sqlite3';
+
+/** 查询最近 N 周的方案中使用过的 POI 名称，用于去重 */
+function getRecentPOINames(db: Database.Database, coupleId: string, weeks: number = 8): string[] {
+  const recentPlans = db.prepare(
+    `SELECT p.schedule FROM plans p
+     JOIN weekly_plans wp ON p.weekly_plan_id = wp.id
+     WHERE wp.couple_id = ?
+     ORDER BY wp.created_at DESC
+     LIMIT ?`
+  ).all(coupleId, weeks * 3) as { schedule: string }[];
+
+  const names = new Set<string>();
+  for (const plan of recentPlans) {
+    try {
+      const schedule = typeof plan.schedule === 'string' ? JSON.parse(plan.schedule) : plan.schedule;
+      for (const day of [schedule?.saturday, schedule?.sunday]) {
+        if (!Array.isArray(day)) continue;
+        for (const item of day) {
+          if (item?.poi?.name) names.add(item.poi.name);
+        }
+      }
+    } catch { /* ignore */ }
+  }
+  return Array.from(names);
+}
 
 const TYPE_LABEL: Record<string, string> = {
   safe: '安全牌：基于双方高分活动类型的变体',
@@ -107,11 +134,37 @@ export async function POST(request: Request) {
   if (lat && lng) {
     poiPool = await searchPOIPool(lng, lat, radiusKm, 5);
   }
+
+  // ===== Filter out recently visited POIs (last 8 weeks) =====
+  const recentPOINames = getRecentPOINames(db, coupleId, 8);
+  if (recentPOINames.length > 0) {
+    for (const label of Object.keys(poiPool)) {
+      poiPool[label] = poiPool[label].filter(
+        p => !recentPOINames.some(name => p.name === name || p.name.includes(name) || name.includes(p.name))
+      );
+    }
+  }
+
   const hasPOIs = Object.values(poiPool).some(arr => arr.length > 0);
+  const recentHistoryHint = recentPOINames.length > 0
+    ? `\n## 最近去过的地方（必须避开，不要重复推荐！）\n${recentPOINames.join('、')}\n`
+    : '';
+
+  // Query wishlist
+  const wishlistItems = db.prepare(
+    'SELECT poi_name, poi_address, note FROM wishlist WHERE couple_id = ?'
+  ).all(coupleId) as { poi_name: string; poi_address: string | null; note: string | null }[];
+
+  const wishlistHint = wishlistItems.length > 0
+    ? `\n## 心愿清单（请优先安排！）\n${wishlistItems.map(w => `- ${w.poi_name}${w.poi_address ? '（' + w.poi_address + '）' : ''}${w.note ? ' — ' + w.note : ''}`).join('\n')}\n`
+    : '';
 
   let newPlanData;
   try {
     let prompt: string;
+    const seasonal = getSeasonalContext();
+    const seasonalHint = `\n## 当季信息\n${seasonal.promptHint}\n`;
+
     if (hasPOIs) {
       const poiText = formatPOIPoolForPrompt(poiPool);
       const weatherText = weatherData ? `\n## 本周末天气\n${formatWeatherForPrompt(weatherData)}` : '';
@@ -126,7 +179,9 @@ export async function POST(request: Request) {
 
 ${poiText}
 ${weatherText}
-
+${seasonalHint}
+${recentHistoryHint}
+${wishlistHint}
 ## 情侣信息
 - 城市：${city}
 - ${userA.nickname} 偏好：${JSON.stringify(userATags)}
@@ -143,6 +198,8 @@ ${weatherText}
 - activity 描述要具体生动（好："在XX体验手工拉坯" 坏："公园散步"）
 - 不要安排"公园散步""商场逛街"等填充活动
 - 餐饮仅在目的地级别（必吃榜、网红打卡）时才安排
+- 如果有当季特色POI（如春季赏花、夏季玩水等），优先考虑安排
+- 如果心愿清单中有POI与附近POI数据匹配，必须优先安排
 - 严格输出 JSON 对象（不是数组），不加 markdown 标记：
 {
   "type": "${planType}",
@@ -176,7 +233,9 @@ ${weatherText}
 - 预算：¥${budgetMin}-${budgetMax}
 - 出行半径：${radiusKm}km
 - 有车：${hasCar ? '是' : '否'}
-
+${seasonalHint}
+${recentHistoryHint}
+${wishlistHint}
 ## 要求
 - 生成一个与旧方案不同的新方案
 - POI 必须是${city}真实存在的有趣商户/场所，给出具体店名和地址
@@ -185,6 +244,8 @@ ${weatherText}
 - activity 描述要具体生动（好："在XX体验手工拉坯" 坏："公园散步"）
 - 不要安排"公园散步""商场逛街"等填充活动
 - 餐饮仅在目的地级别（必吃榜、网红打卡）时才安排
+- 如果有当季特色POI（如春季赏花、夏季玩水等），优先考虑安排
+- 如果心愿清单中有POI与附近POI数据匹配，必须优先安排
 - 严格输出 JSON 对象（不是数组），不加 markdown 标记：
 {
   "type": "${planType}",

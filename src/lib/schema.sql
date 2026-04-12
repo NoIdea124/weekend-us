@@ -145,3 +145,17 @@ CREATE TABLE IF NOT EXISTS compatibility_reports (
     generated_at TEXT DEFAULT (datetime('now')),
     updated_at TEXT DEFAULT (datetime('now'))
 );
+
+-- 心愿清单表
+CREATE TABLE IF NOT EXISTS wishlist (
+    id TEXT PRIMARY KEY,
+    couple_id TEXT REFERENCES couples(id),
+    user_id TEXT REFERENCES users(id),
+    poi_name TEXT NOT NULL,
+    poi_address TEXT,
+    poi_lng REAL,
+    poi_lat REAL,
+    poi_rating REAL,
+    note TEXT,
+    created_at TEXT DEFAULT (datetime('now'))
+);

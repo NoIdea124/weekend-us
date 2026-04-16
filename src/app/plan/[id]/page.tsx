@@ -19,16 +19,9 @@ interface Plan {
   type: string;
   title: string;
   subtitle: string;
-  schedule: {
-    saturday: ScheduleItem[];
-    sunday: ScheduleItem[];
-  };
+  schedule: ScheduleItem[] | { saturday?: ScheduleItem[]; sunday?: ScheduleItem[] };
   budget_min: number;
   budget_max: number;
-  weather: {
-    saturday: { condition: string; temp_high: number; temp_low: number };
-    sunday: { condition: string; temp_high: number; temp_low: number };
-  };
   match_score_a: number;
   match_score_b: number;
   ai_reasoning: string;
@@ -66,11 +59,9 @@ function getCurrentMinutes(): number {
   return now.getHours() * 60 + now.getMinutes();
 }
 
-function isWeekend(): { isWeekend: boolean; day: 'saturday' | 'sunday' | null } {
+function isWeekend(): boolean {
   const d = new Date().getDay();
-  if (d === 6) return { isWeekend: true, day: 'saturday' };
-  if (d === 0) return { isWeekend: true, day: 'sunday' };
-  return { isWeekend: false, day: null };
+  return d === 6 || d === 0;
 }
 
 export default function PlanDetailPage() {
@@ -144,9 +135,8 @@ export default function PlanDetailPage() {
   // Load completed items from localStorage
   useEffect(() => {
     if (!planId) return;
-    const weekend = isWeekend();
-    if (!weekend.day) return;
-    const key = `live_trip_${planId}_${weekend.day}`;
+    if (!isWeekend()) return;
+    const key = `live_trip_${planId}`;
     try {
       const saved = localStorage.getItem(key);
       if (saved) setCompletedItems(JSON.parse(saved));
@@ -154,7 +144,7 @@ export default function PlanDetailPage() {
   }, [planId]);
 
   // Auto-refresh current time every 60s for live mode
-  const isLive = weeklyPlanStatus === 'locked' && lockedPlanId === planId && isWeekend().isWeekend;
+  const isLive = weeklyPlanStatus === 'locked' && lockedPlanId === planId && isWeekend();
 
   useEffect(() => {
     if (!isLive) return;
@@ -162,16 +152,12 @@ export default function PlanDetailPage() {
     return () => clearInterval(timer);
   }, [isLive]);
 
-  function toggleComplete(dayKey: string, index: number) {
-    const itemKey = `${dayKey}_${index}`;
+  function toggleComplete(index: number) {
+    const itemKey = `item_${index}`;
     setCompletedItems(prev => {
       const next = { ...prev, [itemKey]: !prev[itemKey] };
-      // Save to localStorage
       try {
-        const weekend = isWeekend();
-        if (weekend.day) {
-          localStorage.setItem(`live_trip_${planId}_${weekend.day}`, JSON.stringify(next));
-        }
+        localStorage.setItem(`live_trip_${planId}`, JSON.stringify(next));
       } catch { /* ignore */ }
       return next;
     });
@@ -295,10 +281,13 @@ export default function PlanDetailPage() {
   }
 
   const cfg = TYPE_CONFIG[plan.type] || TYPE_CONFIG.safe;
-  const weekend = isWeekend();
-  const todayKey = weekend.day;
-  const todayItems = todayKey ? (plan.schedule?.[todayKey] || []) : [];
-  const todayCompleted = todayKey ? todayItems.filter((_, i) => completedItems[`${todayKey}_${i}`]).length : 0;
+
+  // Normalize schedule: support both new (flat array) and old ({saturday, sunday}) formats
+  const activities: ScheduleItem[] = Array.isArray(plan.schedule)
+    ? plan.schedule
+    : [...(plan.schedule?.saturday || []), ...(plan.schedule?.sunday || [])];
+
+  const completedCount = activities.filter((_, i) => completedItems[`item_${i}`]).length;
 
   return (
     <div className="min-h-screen bg-[#FFFDFB] pb-24">
@@ -306,23 +295,21 @@ export default function PlanDetailPage() {
 
       <div className="px-4 py-4 animate-fade-up">
         {/* Live mode progress bar */}
-        {isLive && todayKey && todayItems.length > 0 && (
+        {isLive && activities.length > 0 && (
           <div className="mb-5 bg-gradient-to-r from-[#FFF0EB] to-[#FFE8DE] rounded-2xl p-4">
             <div className="flex items-center justify-between mb-2">
-              <span className="text-sm font-semibold text-[#2D2A26]">
-                {todayKey === 'saturday' ? '周六' : '周日'}行程进度
-              </span>
-              <span className="text-sm font-bold text-[#FF8A6B]">{todayCompleted}/{todayItems.length}</span>
+              <span className="text-sm font-semibold text-[#2D2A26]">行程进度</span>
+              <span className="text-sm font-bold text-[#FF8A6B]">{completedCount}/{activities.length}</span>
             </div>
             <div className="h-2 bg-[#FFD4C7] rounded-full overflow-hidden">
               <div
                 className="h-full bg-[#FF8A6B] rounded-full transition-all duration-500"
-                style={{ width: `${todayItems.length > 0 ? (todayCompleted / todayItems.length) * 100 : 0}%` }}
+                style={{ width: `${activities.length > 0 ? (completedCount / activities.length) * 100 : 0}%` }}
               />
             </div>
-            {todayCompleted === todayItems.length && todayItems.length > 0 && (
+            {completedCount === activities.length && activities.length > 0 && (
               <p className="text-xs text-[#FF8A6B] mt-2 text-center font-medium">
-                今日行程全部完成！享受美好的周末吧 ~
+                行程全部完成！享受美好的周末吧 ~
               </p>
             )}
           </div>
@@ -390,40 +377,27 @@ export default function PlanDetailPage() {
           </div>
         )}
 
-        {/* Budget & Weather */}
+        {/* Budget */}
         <div className="flex gap-3 mb-5">
           <div className="flex-1 bg-[#F5F0ED] rounded-xl p-3">
             <p className="text-xs text-[#A8A29E] mb-1">预算</p>
             <p className="text-sm font-semibold text-[#2D2A26]">¥{plan.budget_min} - {plan.budget_max}</p>
           </div>
-          {plan.weather?.saturday && (
-            <div className="flex-1 bg-[#F5F0ED] rounded-xl p-3">
-              <p className="text-xs text-[#A8A29E] mb-1">周六天气</p>
-              <p className="text-sm font-semibold text-[#2D2A26]">
-                {plan.weather.saturday.condition} {plan.weather.saturday.temp_low}°-{plan.weather.saturday.temp_high}°
-              </p>
-            </div>
-          )}
-          {plan.weather?.sunday && (
-            <div className="flex-1 bg-[#F5F0ED] rounded-xl p-3">
-              <p className="text-xs text-[#A8A29E] mb-1">周日天气</p>
-              <p className="text-sm font-semibold text-[#2D2A26]">
-                {plan.weather.sunday.condition} {plan.weather.sunday.temp_low}°-{plan.weather.sunday.temp_high}°
-              </p>
-            </div>
-          )}
+          <div className="flex-1 bg-[#F5F0ED] rounded-xl p-3">
+            <p className="text-xs text-[#A8A29E] mb-1">地点</p>
+            <p className="text-sm font-semibold text-[#2D2A26]">{activities.length} 个</p>
+          </div>
         </div>
 
-        {/* Saturday Timeline */}
-        {isLive && todayKey === 'saturday' ? (
+        {/* Activities Timeline */}
+        {isLive ? (
           <LiveTimelineSection
-            label="周六"
-            emoji="📅"
-            dayKey="saturday"
-            items={plan.schedule?.saturday || []}
+            label="行程安排"
+            emoji="📍"
+            items={activities}
             currentTime={currentTime}
             completedItems={completedItems}
-            onToggleComplete={(i) => toggleComplete('saturday', i)}
+            onToggleComplete={toggleComplete}
             onPoiClick={setMapPoi}
             hasCar={couple?.has_car}
             wishlistNames={wishlistNames}
@@ -432,38 +406,9 @@ export default function PlanDetailPage() {
           />
         ) : (
           <TimelineSection
-            label="周六"
-            emoji="📅"
-            items={plan.schedule?.saturday || []}
-            onPoiClick={setMapPoi}
-            hasCar={couple?.has_car}
-            wishlistNames={wishlistNames}
-            onToggleWishlist={toggleWishlist}
-            togglingWish={togglingWish}
-          />
-        )}
-
-        {/* Sunday Timeline */}
-        {isLive && todayKey === 'sunday' ? (
-          <LiveTimelineSection
-            label="周日"
-            emoji="🌤"
-            dayKey="sunday"
-            items={plan.schedule?.sunday || []}
-            currentTime={currentTime}
-            completedItems={completedItems}
-            onToggleComplete={(i) => toggleComplete('sunday', i)}
-            onPoiClick={setMapPoi}
-            hasCar={couple?.has_car}
-            wishlistNames={wishlistNames}
-            onToggleWishlist={toggleWishlist}
-            togglingWish={togglingWish}
-          />
-        ) : (
-          <TimelineSection
-            label="周日"
-            emoji="🌤"
-            items={plan.schedule?.sunday || []}
+            label="行程安排"
+            emoji="📍"
+            items={activities}
             onPoiClick={setMapPoi}
             hasCar={couple?.has_car}
             wishlistNames={wishlistNames}
@@ -537,10 +482,9 @@ export default function PlanDetailPage() {
 
 // ============ Live Timeline Section ============
 
-function LiveTimelineSection({ label, emoji, dayKey, items, currentTime, completedItems, onToggleComplete, onPoiClick, hasCar, wishlistNames, onToggleWishlist, togglingWish }: {
+function LiveTimelineSection({ label, emoji, items, currentTime, completedItems, onToggleComplete, onPoiClick, hasCar, wishlistNames, onToggleWishlist, togglingWish }: {
   label: string;
   emoji: string;
-  dayKey: string;
   items: ScheduleItem[];
   currentTime: number;
   completedItems: Record<string, boolean>;
@@ -562,7 +506,7 @@ function LiveTimelineSection({ label, emoji, dayKey, items, currentTime, complet
       </div>
       <div className="space-y-3 ml-1">
         {items.map((item, i) => {
-          const itemKey = `${dayKey}_${i}`;
+          const itemKey = `item_${i}`;
           const isDone = completedItems[itemKey] || false;
           const timeRange = parseTimeRange(item.time);
           const isCurrent = !isDone && timeRange && currentTime >= timeRange.start && currentTime <= timeRange.end;

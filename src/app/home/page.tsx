@@ -15,21 +15,19 @@ interface ScheduleItem {
   tags?: string[];
 }
 
+interface WeekendWeather {
+  saturday: { condition: string; temp_high: number; temp_low: number };
+  sunday: { condition: string; temp_high: number; temp_low: number };
+}
+
 interface Plan {
   id: string;
   type: string;
   title: string;
   subtitle: string;
-  schedule: {
-    saturday: ScheduleItem[];
-    sunday: ScheduleItem[];
-  };
+  schedule: ScheduleItem[];
   budget_min: number;
   budget_max: number;
-  weather: {
-    saturday: { condition: string; temp_high: number; temp_low: number };
-    sunday: { condition: string; temp_high: number; temp_low: number };
-  };
   match_score_a: number;
   match_score_b: number;
   ai_reasoning: string;
@@ -68,11 +66,17 @@ export default function HomePage() {
     }
     return null;
   });
+  const [weather, setWeather] = useState<WeekendWeather | null>(null);
+  const [weatherCity, setWeatherCity] = useState('');
   const [userAName, setUserAName] = useState('');
   const [userBName, setUserBName] = useState('');
   const [preferencesComplete, setPreferencesComplete] = useState(true);
   const [genStep, setGenStep] = useState(0);
   const genTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [adminMode, setAdminMode] = useState(false);
+  const [resetting, setResetting] = useState(false);
+  const tapCountRef = useRef(0);
+  const tapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const GEN_MESSAGES = ['分析你们的偏好...', '搜索附近地点...', '查询周末天气...', '编排最佳方案...'];
 
@@ -166,6 +170,15 @@ export default function HomePage() {
     return () => clearInterval(interval);
   }, [regeneratingPlanId, token, fetchVoteStatus]);
 
+  // Fetch weather independently
+  useEffect(() => {
+    if (!token) return;
+    fetch('/api/weather', { headers: { Authorization: `Bearer ${token}` } })
+      .then(res => res.json())
+      .then(data => { if (data.weather) { setWeather(data.weather); setWeatherCity(data.city || ''); } })
+      .catch(() => {});
+  }, [token]);
+
   useEffect(() => {
     if (token) {
       // Check onboarding completion first (both users must complete)
@@ -206,11 +219,10 @@ export default function HomePage() {
       const data = await res.json();
       if (data.weekly_plan && data.plans) {
         setWeeklyPlan(data.weekly_plan);
-        // Parse schedule/weather for each plan
+        // Parse schedule for each plan
         setPlans(data.plans.map((p: Record<string, unknown>) => ({
           ...p,
           schedule: typeof p.schedule === 'string' ? JSON.parse(p.schedule as string) : p.schedule,
-          weather: typeof p.weather === 'string' ? JSON.parse(p.weather as string) : p.weather,
         })));
       }
     } catch {
@@ -264,7 +276,6 @@ export default function HomePage() {
         const newPlan = {
           ...data.new_plan,
           schedule: typeof data.new_plan.schedule === 'string' ? JSON.parse(data.new_plan.schedule) : data.new_plan.schedule,
-          weather: typeof data.new_plan.weather === 'string' ? JSON.parse(data.new_plan.weather) : data.new_plan.weather,
         };
         setPlans(prev => prev.map(p => p.id === planId ? newPlan : p));
         // Remove only the old plan's vote, keep all other votes
@@ -281,6 +292,44 @@ export default function HomePage() {
   function getMyVote(planId: string): string | null {
     const v = myVotes.find(v => v.plan_id === planId);
     return v ? v.vote : null;
+  }
+
+  function handleHeroTap() {
+    tapCountRef.current += 1;
+    if (tapTimerRef.current) clearTimeout(tapTimerRef.current);
+    if (tapCountRef.current >= 3) {
+      tapCountRef.current = 0;
+      setAdminMode(prev => !prev);
+      return;
+    }
+    tapTimerRef.current = setTimeout(() => {
+      tapCountRef.current = 0;
+    }, 600);
+  }
+
+  async function handleResetAndRegenerate() {
+    if (!confirm('确定要删除本周所有方案并重新生成吗？')) return;
+    setResetting(true);
+    try {
+      const res = await fetch('/api/plans/reset', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (data.success) {
+        setPlans([]);
+        setWeeklyPlan(null);
+        setMyVotes([]);
+        setPartnerVotedCount(0);
+        setAdminMode(false);
+        // Trigger generation
+        await handleGenerate();
+      }
+    } catch {
+      // ignore
+    } finally {
+      setResetting(false);
+    }
   }
 
   // Loading
@@ -317,7 +366,7 @@ export default function HomePage() {
             <>
               <h2 className="text-xl font-bold text-[#2D2A26] mb-2">本周还没有方案</h2>
               <p className="text-sm text-[#A8A29E] text-center mb-8 leading-relaxed">
-                AI 将根据你们的偏好生成 3 个差异化周末方案，
+                AI 将根据你们的偏好生成 9 个差异化周末方案，
                 <br />一起投票选出最想去的那个！
               </p>
               <Button
@@ -361,9 +410,6 @@ export default function HomePage() {
   const formatDate = (d: Date) => `${d.getMonth() + 1}月${d.getDate()}日`;
   const formatWeekday = (d: Date) => ['日', '一', '二', '三', '四', '五', '六'][d.getDay()];
 
-  // Get weather from first plan
-  const weather = plans[0]?.weather;
-
   const WEATHER_ICON: Record<string, string> = {
     '晴': '☀️', '多云': '⛅', '阴': '☁️', '小雨': '🌦', '中雨': '🌧',
     '大雨': '🌧', '雷阵雨': '⛈', '雪': '🌨', '小雪': '🌨', '雾': '🌫',
@@ -375,9 +421,14 @@ export default function HomePage() {
       <PageHeader title="首页" />
       <div className="px-4 py-4 space-y-4 stagger-children">
         {/* Weekend info card */}
-        <div className="bg-gradient-to-br from-[#FF8A6B] via-[#FF7A7A] to-[#FF6B8A] hero-decor animate-gradient-shift rounded-2xl p-4 text-white">
+        <div
+          className="bg-gradient-to-br from-[#FF8A6B] via-[#FF7A7A] to-[#FF6B8A] hero-decor animate-gradient-shift rounded-2xl p-4 text-white"
+          onClick={handleHeroTap}
+        >
           <div className="flex items-center justify-between mb-3">
-            <p className="text-xs text-white/70 font-medium">本周末计划</p>
+            <p className="text-xs text-white/70 font-medium">
+              本周末计划{weatherCity ? ` · ${weatherCity}` : ''}
+            </p>
             {isLocked && (
               <span className="text-xs bg-white/20 px-2 py-0.5 rounded-full">🎉 已锁定</span>
             )}
@@ -443,14 +494,38 @@ export default function HomePage() {
           )}
         </div>
 
+        {/* Admin panel */}
+        {adminMode && (
+          <div className="bg-[#2D2A26] rounded-2xl p-4 text-white">
+            <div className="flex items-center justify-between mb-3">
+              <div className="flex items-center gap-2">
+                <span className="text-sm">⚙️</span>
+                <span className="text-xs font-semibold">管理员模式</span>
+              </div>
+              <button
+                onClick={() => setAdminMode(false)}
+                className="text-xs text-white/50 active:text-white/80"
+              >
+                关闭
+              </button>
+            </div>
+            <button
+              onClick={handleResetAndRegenerate}
+              disabled={resetting || generating}
+              className="w-full bg-[#FF8A6B] text-white text-sm font-medium py-2.5 rounded-xl active:opacity-80 transition-opacity disabled:opacity-50"
+            >
+              {resetting || generating ? '重新生成中...' : '🔄 删除本周方案并重新生成'}
+            </button>
+          </div>
+        )}
+
         {/* Plan cards */}
         {plans.map((plan) => {
           const cfg = TYPE_CONFIG[plan.type] || TYPE_CONFIG.safe;
           const myVote = getMyVote(plan.id);
           const isWinner = lockedPlanId === plan.id;
           const isPlanRegenerating = regeneratingPlanId === plan.id;
-          const satActivities = plan.schedule?.saturday || [];
-          const sunActivities = plan.schedule?.sunday || [];
+          const activities = Array.isArray(plan.schedule) ? plan.schedule : [];
 
           return (
             <Card
@@ -498,44 +573,22 @@ export default function HomePage() {
                   <h3 className="text-base font-semibold text-[#2D2A26] mb-1">{plan.title}</h3>
                   <p className="text-sm text-[#6B6560] mb-3">{plan.subtitle}</p>
 
-                  {/* Timeline preview */}
-                  <div className="space-y-2 mb-3">
-                    <div className="flex items-start gap-2">
-                      <span className="text-xs text-[#A8A29E] w-8 pt-0.5 shrink-0">周六</span>
-                      <div className="flex flex-wrap gap-1">
-                        {satActivities.slice(0, 3).map((item, i) => (
-                          <span key={i} className="text-xs bg-[#FFF8F5] px-2 py-0.5 rounded-full text-[#6B6560]">
-                            {item.poi?.name || item.activity}
-                          </span>
-                        ))}
-                        {satActivities.length > 3 && (
-                          <span className="text-xs text-[#A8A29E]">+{satActivities.length - 3}</span>
-                        )}
-                      </div>
-                    </div>
-                    <div className="flex items-start gap-2">
-                      <span className="text-xs text-[#A8A29E] w-8 pt-0.5 shrink-0">周日</span>
-                      <div className="flex flex-wrap gap-1">
-                        {sunActivities.slice(0, 3).map((item, i) => (
-                          <span key={i} className="text-xs bg-[#FFF8F5] px-2 py-0.5 rounded-full text-[#6B6560]">
-                            {item.poi?.name || item.activity}
-                          </span>
-                        ))}
-                        {sunActivities.length > 3 && (
-                          <span className="text-xs text-[#A8A29E]">+{sunActivities.length - 3}</span>
-                        )}
-                      </div>
-                    </div>
+                  {/* Activity preview */}
+                  <div className="flex flex-wrap gap-1.5 mb-3">
+                    {activities.slice(0, 3).map((item, i) => (
+                      <span key={i} className="text-xs bg-[#FFF8F5] px-2 py-0.5 rounded-full text-[#6B6560]">
+                        {item.poi?.name || item.activity}
+                      </span>
+                    ))}
+                    {activities.length > 3 && (
+                      <span className="text-xs text-[#A8A29E]">+{activities.length - 3}</span>
+                    )}
                   </div>
 
                   {/* Meta info */}
                   <div className="flex items-center gap-3 text-xs text-[#A8A29E] mb-3">
                     <span>💰 ¥{plan.budget_min}-{plan.budget_max}</span>
-                    {plan.weather?.saturday && (
-                      <span>
-                        {plan.weather.saturday.condition === '晴' ? '☀️' : '⛅'} {plan.weather.saturday.temp_high}°
-                      </span>
-                    )}
+                    <span>📍 {activities.length} 个地点</span>
                   </div>
 
                   {/* Vote buttons */}

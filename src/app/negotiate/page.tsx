@@ -16,9 +16,9 @@ interface NegotiationRound {
     merged_plan: {
       title: string;
       subtitle: string;
-      schedule: {
-        saturday: { time: string; activity: string; tags?: string[] }[];
-        sunday: { time: string; activity: string; tags?: string[] }[];
+      schedule: { time: string; activity: string; tags?: string[] }[] | {
+        saturday?: { time: string; activity: string; tags?: string[] }[];
+        sunday?: { time: string; activity: string; tags?: string[] }[];
       };
       budget_min: number;
       budget_max: number;
@@ -336,32 +336,53 @@ function NegotiationCard({ neg, isRejected, responding, onRespond }: {
               </h4>
               <p className="text-xs text-[#6B6560] mb-2">{neg.ai_suggestion.merged_plan.subtitle}</p>
 
-              {neg.ai_suggestion.merged_plan.schedule?.saturday?.length > 0 && (
-                <div className="mb-1.5">
-                  <span className="text-xs font-medium text-[#6B6560] bg-[#EDE8E4] px-1.5 py-0.5 rounded">周六</span>
-                  <div className="mt-1 space-y-1">
-                    {neg.ai_suggestion.merged_plan.schedule.saturday.map((item, j) => (
-                      <div key={`sat-${j}`} className="flex items-center gap-2 text-xs pl-1">
-                        <span className="text-[#A8A29E]">{item.time}</span>
-                        <span className="text-[#2D2A26]">{item.activity}</span>
+              {(() => {
+                const sched = neg.ai_suggestion.merged_plan.schedule;
+                // New format: flat array
+                if (Array.isArray(sched)) {
+                  return (
+                    <div className="space-y-1">
+                      {sched.map((item, j) => (
+                        <div key={j} className="flex items-center gap-2 text-xs pl-1">
+                          <span className="text-[#A8A29E]">{item.time}</span>
+                          <span className="text-[#2D2A26]">{item.activity}</span>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                }
+                // Old format: {saturday, sunday}
+                return (
+                  <>
+                    {sched?.saturday && sched.saturday.length > 0 && (
+                      <div className="mb-1.5">
+                        <span className="text-xs font-medium text-[#6B6560] bg-[#EDE8E4] px-1.5 py-0.5 rounded">周六</span>
+                        <div className="mt-1 space-y-1">
+                          {sched.saturday.map((item, j) => (
+                            <div key={`sat-${j}`} className="flex items-center gap-2 text-xs pl-1">
+                              <span className="text-[#A8A29E]">{item.time}</span>
+                              <span className="text-[#2D2A26]">{item.activity}</span>
+                            </div>
+                          ))}
+                        </div>
                       </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-              {neg.ai_suggestion.merged_plan.schedule?.sunday?.length > 0 && (
-                <div className="mb-1.5">
-                  <span className="text-xs font-medium text-[#6B6560] bg-[#EDE8E4] px-1.5 py-0.5 rounded">周日</span>
-                  <div className="mt-1 space-y-1">
-                    {neg.ai_suggestion.merged_plan.schedule.sunday.map((item, j) => (
-                      <div key={`sun-${j}`} className="flex items-center gap-2 text-xs pl-1">
-                        <span className="text-[#A8A29E]">{item.time}</span>
-                        <span className="text-[#2D2A26]">{item.activity}</span>
+                    )}
+                    {sched?.sunday && sched.sunday.length > 0 && (
+                      <div className="mb-1.5">
+                        <span className="text-xs font-medium text-[#6B6560] bg-[#EDE8E4] px-1.5 py-0.5 rounded">周日</span>
+                        <div className="mt-1 space-y-1">
+                          {sched.sunday.map((item, j) => (
+                            <div key={`sun-${j}`} className="flex items-center gap-2 text-xs pl-1">
+                              <span className="text-[#A8A29E]">{item.time}</span>
+                              <span className="text-[#2D2A26]">{item.activity}</span>
+                            </div>
+                          ))}
+                        </div>
                       </div>
-                    ))}
-                  </div>
-                </div>
-              )}
+                    )}
+                  </>
+                );
+              })()}
               <p className="text-xs text-[#A8A29E] mt-2">
                 💰 ¥{neg.ai_suggestion.merged_plan.budget_min}-{neg.ai_suggestion.merged_plan.budget_max}
               </p>
